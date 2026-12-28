@@ -18,7 +18,8 @@
     "test": "vitest run",
     "build": "npm run typecheck && npm run build -w @flowpilot/web",
     "start": "npm run start -w @flowpilot/api",
-    "check": "npm run lint && npm test && npm run build"
+    "smoke": "node scripts/smoke.ts",
+    "check": "npm run lint && npm test && npm run build && npm run smoke"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

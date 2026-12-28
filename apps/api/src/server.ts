@@ -1,9 +1,6 @@
-import { fileURLToPath } from 'node:url'
-import { existsSync } from 'node:fs'
-import express from 'express'
 import { z } from 'zod'
 import { connectDatabase, disconnectDatabase } from '@flowpilot/database/connection'
-import { createApp } from './app.ts'
+import { createLocalApp } from './local.ts'
 
 const config = z.object({
   PORT: z.coerce.number().int().min(1).max(65535).default(4000),
@@ -16,12 +13,7 @@ if (!config.success) {
 }
 
 const { PORT, MONGODB_URI } = config.data
-const app = createApp()
-const web = fileURLToPath(new URL('../../web/dist/', import.meta.url))
-if (existsSync(web)) {
-  app.use(express.static(web))
-  app.get('/plans', (_req, res) => res.sendFile('index.html', { root: web }))
-}
+const app = createLocalApp()
 
 if (MONGODB_URI) {
   connectDatabase(MONGODB_URI).catch(() => {
