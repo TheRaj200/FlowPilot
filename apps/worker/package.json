@@ -1,0 +1,7 @@
+{
+  "name": "@flowpilot/worker",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "dependencies": { "@flowpilot/shared": "0.1.0" }
+}

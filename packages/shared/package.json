@@ -1,0 +1,8 @@
+{
+  "name": "@flowpilot/shared",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": { "./plans": "./src/plans.ts" },
+  "dependencies": { "zod": "^4.0.0" }
+}

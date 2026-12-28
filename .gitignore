@@ -1,0 +1,16 @@
+node_modules/
+dist/
+coverage/
+.vite/
+.vercel/
+.trigger/
+*.tsbuildinfo
+.env
+.env.*
+!.env.example
+*.log
+*.pem
+*.key
+.DS_Store
+test-results/
+playwright-report/

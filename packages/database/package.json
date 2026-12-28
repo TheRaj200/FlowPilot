@@ -1,0 +1,8 @@
+{
+  "name": "@flowpilot/database",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": { "./connection": "./src/connection.ts" },
+  "dependencies": { "mongoose": "^9.0.0" }
+}
