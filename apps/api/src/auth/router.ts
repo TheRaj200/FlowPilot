@@ -104,11 +104,15 @@ export function accountRoutes(config: AuthConfig) {
     res.sendStatus(204)
   })
 
-  router.use('/admin', async (req, res, next) => {
+  router.use(['/websites', '/admin'], async (req, res, next) => {
     const actor = await sessions.current(parse(req.headers.cookie ?? '').fp_access)
     if (!actor) return fail(res, 401, 'SESSION_EXPIRED')
-    if (actor.role !== 'admin') return fail(res, 403, 'FORBIDDEN')
     res.locals.actor = actor
+    next()
+  })
+
+  router.use('/admin', (_req, res, next) => {
+    if (res.locals.actor.role !== 'admin') return fail(res, 403, 'FORBIDDEN')
     next()
   })
 

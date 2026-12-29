@@ -1,0 +1,21 @@
+import { z } from 'zod'
+
+const intervalMinutes = z.union([z.literal(15), z.literal(60), z.literal(1440)])
+const version = z.number().int().nonnegative()
+export const createWebsite = z.strictObject({
+  url: z.string().trim().min(1).max(2048),
+  intervalMinutes,
+})
+export const changeWebsite = z.union([
+  createWebsite.extend({ version }),
+  z.strictObject({ paused: z.boolean(), version }),
+])
+export const website = createWebsite.extend({
+  id: z.string(),
+  paused: z.boolean(),
+  verifiedAt: z.iso.datetime(),
+  version,
+})
+export type WebsiteInfo = z.infer<typeof website>
+export type WebsiteInput = z.infer<typeof createWebsite>
+export type WebsiteChange = z.infer<typeof changeWebsite>

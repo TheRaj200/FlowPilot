@@ -1,0 +1,12 @@
+{
+  "name": "@flowpilot/network",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./website": "./src/website.ts"
+  },
+  "dependencies": {
+    "ipaddr.js": "^2.5.0"
+  }
+}

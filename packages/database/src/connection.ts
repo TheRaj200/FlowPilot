@@ -1,11 +1,12 @@
 import mongoose from 'mongoose'
 import { Session, User } from './accounts.ts'
+import { Website } from './websites.ts'
 
 let initialized = false
 
 export async function connectDatabase(uri: string) {
   await mongoose.connect(uri, { serverSelectionTimeoutMS: 5_000 })
-  await Promise.all([User.init(), Session.init()])
+  await Promise.all([User.init(), Session.init(), Website.init()])
   initialized = true
 }
 

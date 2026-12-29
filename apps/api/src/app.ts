@@ -3,6 +3,7 @@ import helmet from 'helmet'
 import { plans } from '@flowpilot/shared/plans'
 import { databaseReady } from '@flowpilot/database/connection'
 import { accountRoutes, type AuthConfig } from './auth/router.ts'
+import { websiteRoutes } from './websites/router.ts'
 
 export function createApp(isReady = databaseReady, auth?: AuthConfig) {
   const app = express()
@@ -24,7 +25,7 @@ export function createApp(isReady = databaseReady, auth?: AuthConfig) {
     res.json({ data: plans })
   })
 
-  api.use(['/auth', '/admin'], (_req, res, next) => {
+  api.use(['/auth', '/admin', '/websites'], (_req, res, next) => {
     res.set('Cache-Control', 'no-store')
     if (!auth || !isReady()) {
       res.status(503).json({ error: { code: 'ACCOUNTS_UNAVAILABLE' } })
@@ -32,7 +33,10 @@ export function createApp(isReady = databaseReady, auth?: AuthConfig) {
     }
     next()
   })
-  if (auth) api.use(accountRoutes(auth))
+  if (auth) {
+    api.use(accountRoutes(auth))
+    api.use('/websites', websiteRoutes())
+  }
 
   app.use('/api/v1', api)
   app.use('/api', (_req, res) => {
