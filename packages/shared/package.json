@@ -3,6 +3,6 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "exports": { "./plans": "./src/plans.ts" },
+  "exports": { "./plans": "./src/plans.ts", "./accounts": "./src/accounts.ts" },
   "dependencies": { "zod": "^4.0.0" }
 }

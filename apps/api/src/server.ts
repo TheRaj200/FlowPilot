@@ -1,10 +1,13 @@
 import { z } from 'zod'
 import { connectDatabase, disconnectDatabase } from '@flowpilot/database/connection'
 import { createLocalApp } from './local.ts'
+import { localMail } from './auth/local-mail.ts'
 
 const config = z.object({
   PORT: z.coerce.number().int().min(1).max(65535).default(4000),
   MONGODB_URI: z.string().regex(/^mongodb(\+srv)?:\/\//).optional(),
+  AUTH_SECRET: z.string().min(32).optional(),
+  APP_ORIGIN: z.url({ protocol: /^https?$/ }).default('http://127.0.0.1:5173'),
 }).safeParse(process.env)
 
 if (!config.success) {
@@ -12,8 +15,15 @@ if (!config.success) {
   process.exit(1)
 }
 
-const { PORT, MONGODB_URI } = config.data
-const app = createLocalApp()
+const { PORT, MONGODB_URI, AUTH_SECRET, APP_ORIGIN } = config.data
+const origin = new URL(APP_ORIGIN).origin
+const isLocal = ['127.0.0.1', 'localhost'].includes(new URL(origin).hostname)
+if (!isLocal && !origin.startsWith('https:')) throw new Error('APP_ORIGIN must use HTTPS')
+const app = createLocalApp(AUTH_SECRET ? {
+  secret: AUTH_SECRET, origin,
+  sendReset: isLocal && process.env.NODE_ENV !== 'production' ? localMail(origin) : undefined,
+} : undefined)
+if (!AUTH_SECRET) console.warn('Set AUTH_SECRET to enable account routes.')
 
 if (MONGODB_URI) {
   connectDatabase(MONGODB_URI).catch(() => {

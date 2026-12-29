@@ -3,6 +3,6 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "exports": { "./connection": "./src/connection.ts" },
+  "exports": { "./connection": "./src/connection.ts", "./accounts": "./src/accounts.ts" },
   "dependencies": { "mongoose": "^9.0.0" }
 }

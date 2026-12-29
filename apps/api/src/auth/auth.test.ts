@@ -1,0 +1,148 @@
+import { randomBytes } from 'node:crypto'
+import { beforeAll, afterAll, beforeEach, describe, expect, it } from 'vitest'
+import { MongoMemoryServer } from 'mongodb-memory-server-core'
+import request, { type Response } from 'supertest'
+import { Session, User } from '@flowpilot/database/accounts'
+import { connectDatabase, disconnectDatabase } from '@flowpilot/database/connection'
+import { binary } from '../../../../scripts/mongo.ts'
+import { createApp } from '../app.ts'
+
+const origin = 'http://127.0.0.1:5173'
+const secret = randomBytes(48).toString('hex')
+const details = { email: 'test@example.org', password: 'a local test password' }
+const headers = { Origin: origin, 'X-FlowPilot': 'web' }
+const path = '/api/v1/auth/'
+const adminPath = '/api/v1/admin/users'
+let server: MongoMemoryServer
+let app: ReturnType<typeof createApp>
+let resetToken: string | undefined
+
+beforeAll(async () => {
+  server = await MongoMemoryServer.create({ binary, instance: { ip: '127.0.0.1' } })
+  await connectDatabase(server.getUri('flowpilot_test'))
+}, 180_000)
+
+afterAll(async () => {
+  await disconnectDatabase()
+  await server?.stop()
+})
+
+beforeEach(async () => {
+  await Promise.all([User.deleteMany({}), Session.deleteMany({})])
+  resetToken = undefined
+  app = createApp(undefined, { origin, secret, sendReset: async (_, token) => { resetToken = token } })
+})
+
+const post = (route: string, body = {}, cookies = '') =>
+  request(app).post(path + route).set(headers).set('Cookie', cookies).send(body)
+const session = (cookies: string) => request(app).get(path + 'session').set('Cookie', cookies)
+function cookies(res: Response): string[] {
+  const headers = res.headers['set-cookie']
+  return Array.isArray(headers) ? headers : []
+}
+const jar = (res: Response) => cookies(res).map(item => item.split(';')[0]).join('; ')
+
+describe('account lifecycle with isolated MongoDB', () => {
+  it('creates a normalized Free account, storing only hashes and sending HttpOnly cookies', async () => {
+    const result = await post('signup', { ...details, email: ' TEST@example.org ' }).expect(201)
+    expect(result.body.data).toEqual({ id: expect.any(String), email: details.email, role: 'user', plan: 'Free' })
+    const stored = await User.findById(result.body.data.id).select('+passwordHash').orFail()
+    expect(stored.passwordHash).toMatch(/^\$argon2id\$/)
+    const saved = await Session.findOne().select('+refreshHash').orFail()
+    expect(saved.refreshHash).toHaveLength(64)
+    expect(jar(result)).not.toContain(saved.refreshHash)
+    expect(cookies(result)).toHaveLength(2)
+    for (const value of cookies(result)) expect(value).toMatch(/HttpOnly; SameSite=Lax/)
+    const me = await session(jar(result)).expect('Cache-Control', 'no-store').expect(200)
+    expect(me.body.data).toEqual(result.body.data)
+    await post('signup', details).expect(409)
+  })
+
+  it('rejects role injection, cross-origin requests, missing headers, malformed input and weak passwords', async () => {
+    await post('signup', { ...details, role: 'admin' }).expect(400)
+    await post('signup', { ...details, plan: 'Pro' }).expect(400)
+    await post('signup', details).set('Origin', 'https://elsewhere.example').expect(403)
+    await request(app).post(path + 'signup').send(details).expect(403)
+    await request(app).post(path + 'signup').set(headers).type('json').send('{').expect(400)
+    await post('signup', { ...details, password: 'short' }).expect(400)
+    expect(await User.countDocuments()).toBe(0)
+  })
+
+  it('rejects wrong credentials and limits repeated attempts', async () => {
+    await post('signup', details).expect(201)
+    const wrong = await post('login', { ...details, password: 'wrong password' }).expect(401)
+    const missing = await post('login', { ...details, email: 'unknown@example.org' }).expect(401)
+    expect(missing.body).toEqual(wrong.body)
+    for (let i = 0; i < 17; i++) await post('login').expect(400)
+    await post('login', details).expect(429)
+  })
+
+  it('rotates refresh tokens, revokes the reused family and keeps a separate login alive', async () => {
+    const first = jar(await post('signup', details).expect(201))
+    const separate = jar(await post('login', details).expect(200))
+    const rotated = jar(await post('refresh', {}, first).expect(200))
+    expect(rotated).not.toEqual(first)
+    expect((await session(rotated)).body.data.email).toBe(details.email)
+    await post('refresh', {}, first).expect(401)
+    expect((await session(rotated)).body.data).toBeNull()
+    await post('refresh', {}, rotated).expect(401)
+    expect((await session(separate)).body.data.email).toBe(details.email)
+  })
+
+  it('makes both tokens unusable on logout and rejects expired sessions before TTL cleanup', async () => {
+    const first = jar(await post('signup', details))
+    await post('logout', {}, first).expect(204)
+    expect((await session(first)).body.data).toBeNull()
+    await post('refresh', {}, first).expect(401)
+    const second = jar(await post('login', details))
+    await Session.updateMany({}, { $set: { expiresAt: new Date(0) } })
+    expect((await session(second)).body.data).toBeNull()
+    await post('refresh', {}, second).expect(401)
+  })
+
+  it('accepts a reset link once even under concurrent requests and invalidates other sessions', async () => {
+    const first = jar(await post('signup', details))
+    const second = jar(await post('login', details))
+    const unknown = await post('forgot', { email: 'unknown@example.org' }).expect(202)
+    expect(resetToken).toBeUndefined()
+    const known = await post('forgot', { email: details.email }).expect(202)
+    expect(known.text).toEqual(unknown.text)
+    expect(resetToken).toHaveLength(43)
+    const next = { token: resetToken, password: 'a new password' }
+    const attempts = await Promise.all([post('reset', next), post('reset', next)])
+    expect(attempts.map(r => r.status).sort()).toEqual([204, 400])
+    expect((await session(first)).body.data).toBeNull()
+    await post('refresh', {}, second).expect(401)
+    await post('login', details).expect(401)
+    await post('login', { ...details, password: next.password }).expect(200)
+  })
+
+  it('supersedes old links and enforces expiry', async () => {
+    await post('signup', details).expect(201)
+    await post('forgot', { email: details.email })
+    const previous = resetToken
+    await post('forgot', { email: details.email })
+    await post('reset', { token: previous, password: details.password }).expect(400)
+    await User.updateMany({}, { $set: { resetExpiresAt: new Date(0) } })
+    await post('reset', { token: resetToken, password: details.password }).expect(400)
+  })
+
+  it('checks admin privileges on the server and revokes disabled users immediately', async () => {
+    const user = await post('signup', details)
+    const admin = await post('signup', { ...details, email: 'admin@example.org' })
+    await User.updateOne({ _id: admin.body.data.id }, { $set: { role: 'admin' } })
+    await request(app).get(adminPath).expect(401)
+    await request(app).get(adminPath).set('Cookie', jar(user)).expect(403)
+    const list = await request(app).get(adminPath).set('Cookie', jar(admin)).expect(200)
+    expect(list.body.data).toHaveLength(2)
+    expect(list.text).not.toContain('passwordHash')
+    const disable = (id: string, cookie: string) => request(app)
+      .post(adminPath + '/' + id + '/disable').set(headers).set('Cookie', cookie).send({})
+    await disable(admin.body.data.id, jar(admin)).expect(403)
+    await disable(user.body.data.id, jar(user)).expect(403)
+    await disable(user.body.data.id, jar(admin)).expect(204)
+    expect((await session(jar(user))).body.data).toBeNull()
+    await post('refresh', {}, jar(user)).expect(401)
+    await post('login', details).expect(401)
+  })
+})
