@@ -33,6 +33,8 @@ const messages: Record<string, string> = {
   INVALID_BILLING: 'Check the selected plan and try again.',
   BILLING_UNAVAILABLE: 'Checkout is unavailable. Your saved websites are still accessible.',
   GATEWAY_UNAVAILABLE: 'Razorpay could not confirm the update. Refresh the status before trying again.',
+  GATEWAY_AUTH_FAILED: 'Checkout is unavailable. The billing administrator needs to check the Razorpay credentials.',
+  GATEWAY_ACCESS_DENIED: 'Razorpay denied this request. Contact the billing administrator.',
   CHANGE_UNAVAILABLE: 'Razorpay could not switch this subscription. You can cancel it and start a new checkout.',
   BILLING_RATE_LIMIT: 'Too many billing requests. Please wait one minute.',
   PLAN_MISMATCH: 'The Razorpay plan configuration does not match these monthly prices.',

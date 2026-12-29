@@ -66,13 +66,42 @@ const remote = z.object({
   id: subscriptionId, plan_id: z.string(), status: state, paid_count: z.number().int().nonnegative(),
   current_end: z.number().int().nullable(),
 })
-const settings = z.object({
+export const testCredentials = z.object({
   RAZORPAY_KEY_ID: z.string().regex(/^rzp_test_[a-zA-Z0-9]+$/),
-  RAZORPAY_KEY_SECRET: z.string().min(1),
-  RAZORPAY_WEBHOOK_SECRET: z.string().min(1),
-  RAZORPAY_PRO_PLAN_ID: z.string().regex(/^plan_[a-zA-Z0-9]+$/),
-  RAZORPAY_BUSINESS_PLAN_ID: z.string().regex(/^plan_[a-zA-Z0-9]+$/),
+  RAZORPAY_KEY_SECRET: z.string().trim().min(1),
 })
+export const planId = z.string().regex(/^plan_[a-zA-Z0-9]+$/)
+const settings = testCredentials.extend({
+  RAZORPAY_WEBHOOK_SECRET: z.string().trim().min(1),
+  RAZORPAY_PRO_PLAN_ID: planId,
+  RAZORPAY_BUSINESS_PLAN_ID: planId,
+})
+
+export function razorpayClient(env: NodeJS.ProcessEnv) {
+  const keys = testCredentials.parse(env)
+  const auth = Buffer.from(keys.RAZORPAY_KEY_ID + ':' + keys.RAZORPAY_KEY_SECRET).toString('base64')
+
+  async function request(path: string, method = 'GET', body?: object) {
+    const response = await fetch('https://api.razorpay.com/v1/' + path, {
+      method, headers: { Authorization: 'Basic ' + auth, 'Content-Type': 'application/json' },
+      body: body && JSON.stringify(body), signal: AbortSignal.timeout(6000), redirect: 'error',
+    }).catch(() => { throw new BillingError('GATEWAY_UNAVAILABLE', 502) })
+    if (response.status === 401) throw new BillingError('GATEWAY_AUTH_FAILED', 503)
+    if (response.status === 403) throw new BillingError('GATEWAY_ACCESS_DENIED', 503)
+    if (method === 'PATCH' && response.status === 400) throw new BillingError('CHANGE_UNAVAILABLE')
+    if (!response.ok) throw new BillingError('GATEWAY_UNAVAILABLE', 502)
+    return response.json().catch(() => { throw new BillingError('GATEWAY_UNAVAILABLE', 502) })
+  }
+
+  async function checkPlan(plan: PaidPlan, id: string) {
+    const data = await request('plans/' + planId.parse(id))
+    if (data?.id !== id || data.period !== 'monthly' || data.interval !== 1 ||
+        data.item?.currency !== 'INR' || data.item.amount !== monthlyINR[plan] * 100) {
+      throw new BillingError('PLAN_MISMATCH', 503)
+    }
+  }
+  return { request, checkPlan }
+}
 
 export function configuredGateway(env: NodeJS.ProcessEnv, local: boolean): Gateway | undefined {
   const parsed = settings.safeParse(env)
@@ -84,25 +113,7 @@ export function configuredGateway(env: NodeJS.ProcessEnv, local: boolean): Gatew
   const keys = parsed.data
   const ids = { Pro: keys.RAZORPAY_PRO_PLAN_ID, Business: keys.RAZORPAY_BUSINESS_PLAN_ID }
   if (ids.Pro === ids.Business || keys.RAZORPAY_KEY_SECRET === keys.RAZORPAY_WEBHOOK_SECRET) return undefined
-  const auth = Buffer.from(keys.RAZORPAY_KEY_ID + ':' + keys.RAZORPAY_KEY_SECRET).toString('base64')
-
-  async function request(path: string, method = 'GET', body?: object) {
-    const response = await fetch('https://api.razorpay.com/v1/' + path, {
-      method, headers: { Authorization: 'Basic ' + auth, 'Content-Type': 'application/json' },
-      body: body && JSON.stringify(body), signal: AbortSignal.timeout(6000), redirect: 'error',
-    }).catch(() => { throw new BillingError('GATEWAY_UNAVAILABLE', 502) })
-    if (method === 'PATCH' && response.status === 400) throw new BillingError('CHANGE_UNAVAILABLE')
-    if (!response.ok) throw new BillingError('GATEWAY_UNAVAILABLE', 502)
-    return response.json()
-  }
-
-  async function checkPlan(plan: PaidPlan) {
-    const data = await request('plans/' + ids[plan])
-    if (data.id !== ids[plan] || data.period !== 'monthly' || data.interval !== 1 ||
-        data.item?.currency !== 'INR' || data.item.amount !== monthlyINR[plan] * 100) {
-      throw new BillingError('PLAN_MISMATCH', 503)
-    }
-  }
+  const { request, checkPlan } = razorpayClient(keys)
 
   function snapshot(data: unknown): Snapshot {
     const result = remote.safeParse(data)
@@ -120,7 +131,7 @@ export function configuredGateway(env: NodeJS.ProcessEnv, local: boolean): Gatew
   return {
     provider: 'razorpay', keyId: keys.RAZORPAY_KEY_ID,
     async create(plan) {
-      await checkPlan(plan)
+      await checkPlan(plan, ids[plan])
       const sub = snapshot(await request('subscriptions', 'POST', {
         plan_id: ids[plan], total_count: 12, quantity: 1, customer_notify: false,
         expire_by: Math.floor(Date.now() / 1000) + 3600,
@@ -131,10 +142,12 @@ export function configuredGateway(env: NodeJS.ProcessEnv, local: boolean): Gatew
     async read(id) {
       const sub = snapshot(await request('subscriptions/' + subscriptionId.parse(id)))
       if (sub.subscriptionId !== id) throw new BillingError('BILLING_CHANGED')
+      // Recheck before granting access even for subscriptions changed outside FlowPilot.
+      if (sub.status === 'active') await checkPlan(sub.plan, ids[sub.plan])
       return sub
     },
     async change(id, plan) {
-      await checkPlan(plan)
+      await checkPlan(plan, ids[plan])
       await request('subscriptions/' + subscriptionId.parse(id), 'PATCH', { plan_id: ids[plan], schedule_change_at: 'now' })
     },
     async cancel(id) {

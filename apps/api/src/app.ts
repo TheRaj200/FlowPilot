@@ -68,7 +68,7 @@ export function createApp(isReady = databaseReady, auth?: AuthConfig, gateway?: 
       res.status(409).json({ error: { code: 'ACCOUNT_BUSY' } })
       return
     }
-    if (_error.type === 'entity.parse.failed' || _error.type === 'entity.too.large') {
+    if (['entity.parse.failed', 'entity.too.large', 'encoding.unsupported', 'charset.unsupported'].includes(_error.type)) {
       res.status(_error.status).json({ error: { code: 'INVALID_INPUT' } })
       return
     }

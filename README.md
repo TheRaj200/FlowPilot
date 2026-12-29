@@ -84,11 +84,13 @@ With no Razorpay settings, the local non-production server uses the simulator. O
 
 Use a separate development database for each provider. Use only test credentials and keep all secrets in the API environment. The two monthly prices are demo choices for this assignment.
 
-1. Enable Subscriptions on the Razorpay test account. Set up monthly INR plans with interval 1. Use ₹499 for Pro and ₹1,299 for Business. The API checks both price and period before checkout or plan change.
-2. In the ignored root `.env`, set `RAZORPAY_KEY_ID` (starts with `rzp_test_`), `RAZORPAY_KEY_SECRET`, `RAZORPAY_PRO_PLAN_ID` and `RAZORPAY_BUSINESS_PLAN_ID`. Use a separate random value for `RAZORPAY_WEBHOOK_SECRET`.
+1. Enable Subscriptions on the Razorpay test account. In the ignored root `.env`, set `RAZORPAY_KEY_ID` (starts with `rzp_test_`) and `RAZORPAY_KEY_SECRET` from the same [Test Mode key pair](https://razorpay.com/docs/api/authentication/). Keep `.env.example` blank.
+2. Run `npm run billing:setup` once. It checks existing plans named **FlowPilot Pro** and **FlowPilot Business**, creates missing monthly plans at ₹499 and ₹1,299 respectively, and saves missing plan IDs and a separate random webhook secret in `.env`. To reuse plans under other names, set `RAZORPAY_PRO_PLAN_ID` and `RAZORPAY_BUSINESS_PLAN_ID` before setup. The command never creates a subscription or makes a charge. Use `npm run billing:check` for a read-only check of both plans once configured.
 3. Register a public HTTPS endpoint ending in `/api/v1/webhooks/razorpay` with the same webhook secret, forwarding the raw JSON to Express. Subscribe to the [subscription events](https://razorpay.com/docs/webhooks/subscriptions/) and `payment.failed`. A local loopback address alone cannot receive Razorpay deliveries.
 4. Restart the API and check that the billing page says **Razorpay Test Mode**. Choose a paid plan, select **Open Razorpay** and use the [subscription test instructions](https://razorpay.com/docs/payments/subscriptions/test/). Subscriptions start immediately with twelve monthly cycles. Use **Refresh status** to reconcile a missed callback.
 5. Check successful activation, renewal failure, plan change and cancellation. Some cards restrict [in-place changes](https://razorpay.com/docs/payments/subscriptions/update/). If a switch is rejected, the current plan stays in place. The user can separately confirm cancellation before starting another checkout.
+
+If setup returns 401, verify the active key pair in the Test Mode dashboard. For 403, check account permissions and Subscriptions access. A partial configuration disables local checkout. After changing settings, restart the API and use a fresh test account if the previous account has a simulator subscription.
 
 The automated suite uses simulated provider responses and signed webhook fixtures. A real Razorpay test charge and public webhook delivery still require a configured test account.
 

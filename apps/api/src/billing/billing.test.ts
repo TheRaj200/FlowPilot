@@ -52,6 +52,9 @@ function provider() {
   const plan = { id: 'plan_pro', item: { currency: 'INR', amount: 49900 }, period: 'monthly', interval: 1 }
   const fetch = vi.fn(async (url: string, init: RequestInit) => {
     expect(url.startsWith('https://api.razorpay.com/v1/')).toBe(true)
+    if (url.endsWith('/plans/plan_business')) {
+      return Response.json({ ...plan, id: 'plan_business', item: { currency: 'INR', amount: 129900 } })
+    }
     if (url.includes('/plans/')) return Response.json(plan)
     if (url.endsWith('/cancel')) subscription.status = 'cancelled'
     if (init.method === 'PATCH') subscription.plan_id = JSON.parse(String(init.body)).plan_id
@@ -166,7 +169,13 @@ describe('subscription billing', () => {
     await post({ type: 'verify', response: proof }).expect(200)
     expect((await get()).plan).toBe('Free')
     subscription.status = 'active'
+    await post({ type: 'verify', response: proof }).expect(200)
+    expect(await get()).toMatchObject({ plan: 'Free', subscription: { status: 'authenticated' } })
     subscription.paid_count = 1
+    plan.item.amount = 499
+    await post({ type: 'verify', response: proof }).expect(503)
+    expect((await get()).plan).toBe('Free')
+    plan.item.amount = 49900
     await post({ type: 'verify', response: proof }).expect(200)
     expect((await get()).plan).toBe('Pro')
     await post({ type: 'cancel', subscriptionId: id }).expect(200)
@@ -198,6 +207,31 @@ describe('subscription billing', () => {
     await event(app, 'subscription.cancelled', 'cancelled').expect(204)
     await event(app, 'subscription.charged', 'late').expect(204)
     expect(await get()).toMatchObject({ plan: 'Free', subscription: { status: 'cancelled' } })
+  })
+
+  it('rejects oversized and encoded webhook bodies before processing any event', async () => {
+    const { app } = await fixture(razorpay)
+    const hook = () => request(app).post('/api/v1/webhooks/razorpay').type('json')
+    await hook().send(' '.repeat(128 * 1024 + 1)).expect(413)
+    await hook().set('Content-Encoding', 'gzip').send('{}').expect(415)
+    expect(await BillingEvent.countDocuments()).toBe(0)
+  })
+
+  it('resolves invoice-only failures and deduplicates a redelivery without an event ID', async () => {
+    const { fetch } = provider()
+    const { app, post, get } = await fixture(razorpay)
+    await post({ type: 'checkout', plan: 'Pro' }).expect(200)
+    const body = JSON.stringify({ event: 'payment.failed', payload: { payment: { entity: { invoice_id: 'inv_test' } } } })
+    const deliver = () => request(app).post('/api/v1/webhooks/razorpay').type('json')
+      .set('x-razorpay-signature', sign(keys.RAZORPAY_WEBHOOK_SECRET, body)).send(body)
+    fetch.mockResolvedValueOnce(Response.json({ subscription_id: id }))
+    await deliver().expect(204)
+    expect(fetch.mock.calls.some(([url]) => url.endsWith('/invoices/inv_test'))).toBe(true)
+    expect(await get()).toMatchObject({ plan: 'Free', subscription: { status: 'failed' } })
+    const calls = fetch.mock.calls.length
+    await deliver().expect(204)
+    expect(fetch).toHaveBeenCalledTimes(calls)
+    expect(await BillingEvent.countDocuments()).toBe(1)
   })
 
   it('retries an unprocessed webhook after provider failure', async () => {
