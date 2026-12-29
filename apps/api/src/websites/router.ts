@@ -3,6 +3,7 @@ import { rateLimit } from 'express-rate-limit'
 import { WebsiteError } from '@flowpilot/network/website'
 import { createWebsite, changeWebsite } from '@flowpilot/shared/websites'
 import { addSite, listSites, SiteConflict, updateSite } from './service.ts'
+import { detail, history, requestRun } from './reports.ts'
 
 export function websiteRoutes() {
   const router = Router()
@@ -14,6 +15,18 @@ export function websiteRoutes() {
 
   router.get('/', async (_req, res) => {
     res.json({ data: await listSites(res.locals.actor) })
+  })
+
+  router.get('/:id/runs', async (req, res) => {
+    res.json({ data: await history(res.locals.actor.id, req.params.id, req.query.before) })
+  })
+
+  router.get('/:id/runs/:runId', async (req, res) => {
+    res.json({ data: await detail(res.locals.actor.id, req.params.id, req.params.runId) })
+  })
+
+  router.post('/:id/runs', writes, async (req, res) => {
+    res.status(202).json({ data: await requestRun(res.locals.actor.id, req.params.id) })
   })
 
   router.post('/', writes, async (req, res) => {

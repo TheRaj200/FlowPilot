@@ -1,0 +1,105 @@
+import { randomBytes } from 'node:crypto'
+import { afterAll, beforeAll, beforeEach, expect, it, vi } from 'vitest'
+import { MongoMemoryServer } from 'mongodb-memory-server-core'
+import request from 'supertest'
+import { AuditRun } from '@flowpilot/database/audits'
+import { Website } from '@flowpilot/database/websites'
+import { connectDatabase, disconnectDatabase } from '@flowpilot/database/connection'
+import { WebsiteError } from '@flowpilot/network/website'
+import { binary } from '../../../../scripts/mongo.ts'
+import { processOne } from '../../../worker/src/runner.ts'
+import { crawl } from '../../../worker/src/crawl.ts'
+import { createApp } from '../app.ts'
+
+vi.mock(import('@flowpilot/network/website'), async original => ({
+  ...await original(), verifyWebsite: vi.fn().mockResolvedValue(undefined),
+}))
+
+const origin = 'http://127.0.0.1:5173'
+const headers = { Origin: origin, 'X-FlowPilot': 'web' }
+const app = createApp(undefined, { secret: randomBytes(32).toString('hex'), origin })
+const owner = request.agent(app)
+const other = request.agent(app)
+const path = '/api/v1/websites'
+let server: MongoMemoryServer
+let runs: string
+let siteId: string
+
+beforeAll(async () => {
+  server = await MongoMemoryServer.create({ binary, instance: { ip: '127.0.0.1' } })
+  await connectDatabase(server.getUri('reports_test'))
+  for (const [agent, email] of [[owner, 'a@example.org'], [other, 'b@example.org']] as const) {
+    await agent.post('/api/v1/auth/signup').set(headers).send({ email, password: 'isolated test login' }).expect(201)
+  }
+}, 180_000)
+
+beforeEach(async () => {
+  await Promise.all([Website.deleteMany({}), AuditRun.deleteMany({})])
+  const res = await owner.post(path).set(headers)
+    .send({ url: 'https://www.apple.com/?private=value', intervalMinutes: 1440 }).expect(201)
+  siteId = res.body.data.id
+  runs = path + '/' + siteId + '/runs'
+})
+afterAll(async () => {
+  await disconnectDatabase()
+  await server?.stop()
+})
+
+const run = () => owner.post(runs).set(headers).send({})
+const execute = async (input: string) => crawl(input, async (href, options) => {
+  const url = new URL(href)
+  await options.before(url, new AbortController().signal)
+  const file = url.pathname !== '/'
+  return { url, status: file ? 404 : 200, responseMs: 100, type: file ? 'text/plain' : 'text/html',
+    body: Buffer.from('<title>Audit fixture</title><h1>Home</h1>') }
+}, 0)
+
+it('queues once, keeps reports private and saves the report outside the request', async () => {
+  const queued = await owner.get(runs).expect(200)
+  expect(queued.body.data.runs).toHaveLength(1)
+  expect(queued.body.data.runs[0].status).toBe('queued')
+  expect((await run().expect(202)).body.data.id).toBe(queued.body.data.runs[0].id)
+  const claim = vi.fn(execute)
+  await Promise.all([processOne(claim), processOne(claim)])
+  expect(claim).toHaveBeenCalledTimes(1)
+  const list = await owner.get(runs).expect(200)
+  const first = list.body.data.runs[0]
+  expect(first.status).toBe('completed')
+  expect(first.report).toBeUndefined()
+  const response = await owner.get(runs + '/' + first.id).expect(200)
+  expect(response.body.data.report.score).toBe(first.score)
+  expect(response.body.data.report.pages[0].title).toBe('Audit fixture')
+  expect(response.text).not.toContain('private=value')
+  await request(app).get(runs).expect(401)
+  await other.get(runs).expect(404)
+  await other.get(runs + '/' + first.id).expect(404)
+  await other.post(runs).set(headers).send({}).expect(404)
+  await run().expect(409)
+})
+
+it('retains a failed run with a readable reason and can process a later due slot', async () => {
+  await processOne(async () => { throw new WebsiteError('ROBOTS_BLOCKED') })
+  const failed = await AuditRun.findOne().orFail()
+  expect(failed.error).toMatch(/robots/)
+  expect(failed.score).toBeUndefined()
+  expect(failed.report).toBeUndefined()
+  await Website.updateOne({ _id: siteId }, { nextRunAt: new Date(Date.now() - 60_000) })
+  await run().expect(202)
+  await processOne(execute)
+  const list = await owner.get(runs)
+  expect(list.body.data.runs.map((row: {status: string}) => row.status)).toEqual(['completed', 'failed'])
+})
+
+it('does not fetch paused sites and reclaims an expired worker lease', async () => {
+  await Website.updateOne({ _id: siteId }, { paused: true })
+  const fetch = vi.fn(execute)
+  await processOne(fetch)
+  expect(fetch).not.toHaveBeenCalled()
+  await run().expect(403)
+  await Website.updateOne({ _id: siteId }, { paused: false, nextRunAt: new Date(1) })
+  const result = await run().expect(202)
+  await AuditRun.updateOne({ _id: result.body.data.id }, { status: 'running', leaseUntil: new Date(0), leaseToken: 'old' })
+  await processOne(fetch)
+  expect(fetch).toHaveBeenCalledTimes(1)
+  expect((await AuditRun.findById(result.body.data.id))?.status).toBe('completed')
+})

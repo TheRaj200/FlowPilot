@@ -1,4 +1,5 @@
 import { Website } from '@flowpilot/database/websites'
+import { queueAudit } from '@flowpilot/database/audits'
 import { withAccountWrite } from '../account-write.ts'
 import { verifyWebsite, websiteUrl } from '@flowpilot/network/website'
 import { plans, supportsSchedule } from '@flowpilot/shared/plans'
@@ -64,7 +65,9 @@ export async function addSite(actor: Account, input: WebsiteInput) {
   return saveFor(actor, async () => {
     const slot = await nextSlot(ownerId, siteLimit)
     try {
-      return view(await Website.create({ ownerId, slot, url, intervalMinutes: input.intervalMinutes }))
+      const site = await Website.create({ ownerId, slot, url, intervalMinutes: input.intervalMinutes })
+      await queueAudit(site)
+      return view(site)
     } catch (error) {
       const key = duplicateKey(error)
       if (key === 'url') throw new SiteConflict('DUPLICATE_SITE')

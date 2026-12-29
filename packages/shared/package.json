@@ -6,6 +6,7 @@
   "exports": {
     "./plans": "./src/plans.ts",
     "./accounts": "./src/accounts.ts",
+    "./audits": "./src/audits.ts",
     "./billing": "./src/billing.ts",
     "./websites": "./src/websites.ts"
   },

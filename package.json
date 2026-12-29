@@ -14,7 +14,8 @@
   "scripts": {
     "db": "node scripts/local-db.ts",
     "make-admin": "node --env-file-if-exists=.env scripts/make-admin.ts",
-    "dev": "concurrently -k -n api,web -c green,yellow \"npm run dev -w @flowpilot/api\" \"npm run dev -w @flowpilot/web\"",
+    "dev": "concurrently --kill-others-on-fail -n api,web,worker -c green,yellow,blue \"npm run dev -w @flowpilot/api\" \"npm run dev -w @flowpilot/web\" \"npm run worker\"",
+    "worker": "npm run start -w @flowpilot/worker",
     "lint": "eslint . --max-warnings=0",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",

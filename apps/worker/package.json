@@ -3,5 +3,14 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "dependencies": { "@flowpilot/shared": "0.1.0" }
+  "scripts": {
+    "start": "node --env-file-if-exists=../../.env src/server.ts"
+  },
+  "dependencies": {
+    "@flowpilot/database": "0.1.0",
+    "@flowpilot/network": "0.1.0",
+    "@flowpilot/shared": "0.1.0",
+    "cheerio": "^1.2.0",
+    "robots-parser": "^3.1.3"
+  }
 }
