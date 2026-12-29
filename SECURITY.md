@@ -24,11 +24,17 @@ Configure a dedicated authenticated database, HTTPS, a private signing secret an
 
 The API scopes reads and writes to the authenticated owner and limits writes to 30 per account per minute. The server uses the stored plan to check quotas and schedules. The website form accepts HTTP and HTTPS domain URLs on their default ports. Credentials, IP literals, local hostnames and non-public DNS answers are rejected. Each redirect repeats validation. An explicit address lookup callback pins the request to a checked address while preserving the hostname for TLS. See [OWASP guidance for server-side requests](https://cheatsheetseries.owasp.org/cheatsheets/Server_Side_Request_Forgery_Prevention_Cheat_Sheet.html).
 
-Verification accepts successful HTML responses, limits redirects to four and uses an eight-second total deadline. The client closes the response after reading headers. No incoming cookies or authorization headers are forwarded. Full page retrieval will require separate body limits and robots rules. Add network-level outbound restrictions before public hosting.
+Verification accepts successful HTML responses, limits redirects to four and uses an eight-second total deadline. The client closes the response after reading headers. No incoming cookies or authorization headers are forwarded.
+
+The audit worker identifies itself as FlowPilot/1.0. It uses the same public address checks and a 15-second deadline per download, including redirects. Compressed and decoded responses are limited to 512 KiB for robots.txt and 2 MiB for other files. After 75 seconds the worker stops starting further requests. It checks robots rules before fetching pages, sitemaps and their redirect targets. A missing policy (404 or 410) permits a crawl. Other policy errors stop the crawl, including [unreachable robots.txt](https://www.rfc-editor.org/rfc/rfc9309.html#section-2.3.1.4).
+
+The worker samples at most five internal paths in addition to the homepage. It skips off-origin internal redirects and stops sampling on HTTP 429. The parser does not execute page scripts. Reports retain short text excerpts and paths, omit query strings from URLs and exclude raw HTML. Each report lookup requires the authenticated owner and site ID.
+
+Before public hosting, add network-level outbound restrictions, cross-account limits per destination and a data retention policy. Pacing currently applies within one audit. Multiple jobs can independently contact the same site.
 
 The app checks public reachability. It does not establish domain ownership. Paths and query strings are stored with the address, so users should supply public URLs only.
 
-The readiness endpoint checks connection state and initial account and website index setup. It does not verify replica health.
+The readiness endpoint checks connection state and database index initialization. Worker liveness and replica health are separate concerns.
 
 ## Billing
 

@@ -2,7 +2,7 @@
 
 ## One repository, separate runtimes
 
-The React client, Express API and worker share a small TypeScript package. A single lockfile keeps setup short. The trade-off is that all checks run together for now. The browser imports plan rules only. Mongoose belongs in the server-side database package.
+The React client, Express API and worker share a small TypeScript package. A single lockfile keeps setup short. The trade-off is that all checks run together for now. The browser imports plan rules and schemas for API data. Mongoose belongs in the server-side database package.
 
 ## React and Vite
 
@@ -12,7 +12,7 @@ The plan finder is an interactive form. Its input changes frequently, and the br
 
 A plan's minimum interval is the shortest allowed gap between audits. A Business customer may still choose a daily schedule. A null site limit represents unlimited sites in JSON. The API uses the stored plan for website operations. Plan finder recommendations have no effect on access.
 
-The worker calculates the first future slot relative to the original due time. For example, a 15-minute schedule due at 10:00 and processed at 10:34 advances to 10:45. This avoids drift and skips a burst of overdue runs. The trade-off is that missed slots are not individually replayed. This is scheduling arithmetic only. Durable job claiming and retries remain to be implemented.
+The first audit is due on creation. An owner may request a subsequent run once the site is due. The worker reserves a full interval from its start time before contacting the site. A failed network attempt also consumes that interval. This limits repeat traffic but a slow start can shift future runs. Automatic selection of due sites, Business priority and backoff for transient failures are pending.
 
 ## Runtime
 
@@ -40,9 +40,41 @@ A saved URL belongs to one account. The URL parser normalizes the hostname, defa
 
 Each create takes the next numbered slot for its owner. A short MongoDB lease serializes website writes and subscription changes per account. A conflicting write returns a retryable error. Two unique indexes prevent duplicate slots and duplicate URLs for one owner. Paused sites count toward the limit for new entries. Editing replaces a URL in place. Deletion is outside this build, so slot numbers remain contiguous.
 
-Edits and toggles compare the submitted version with the stored version and increment it atomically. A stale tab gets a conflict and reloads the latest settings. Each query includes the authenticated owner. URL changes and resumes repeat live verification. A failed check leaves the saved row unchanged. Initial due time is persisted for the future worker. Edits and toggles preserve it.
+Edits and toggles compare the submitted version with the stored version and increment it atomically. A stale tab gets a conflict and reloads the latest settings. Each query includes the authenticated owner. URL changes and resumes repeat live verification. A failed check leaves the saved row unchanged. Edits and toggles preserve the next due time.
 
-The browser flow was checked with the public homepages of Apple and Microsoft using a temporary MongoDB database. Automated tests use an isolated HTTP transport for repeatability. Full multi-page audits are pending.
+## Background audits and run history
+
+Keeping the queue in MongoDB avoids a second service for a small deployment. Each site and scheduled UTC instant has a unique compound key. The API upserts the first job after saving the site. These are separate writes on standalone MongoDB. If the process stops between them, the site stays due and **Run audit** can enqueue it.
+
+A worker atomically claims one queued run or a running entry whose three-minute lease expired. It checks the owner, pause state and current plan before starting. A replacement worker receives a new token on the same record. The final update must match that token, so even a very late result cannot replace the new worker's report. A crash may repeat HTTP reads. The unique key and guarded write keep a single final result for each slot.
+
+The worker validates the report before storing the JSON with the run. A failed homepage leaves a reason and no score. Individual link errors remain visible in a partial report. The history API checks both site and owner, returns ten summaries at a time, and loads details for the selected run. A cursor allows older records to load even when a new result arrives.
+
+## Scoring version 1
+
+The sample starts at the origin's homepage. It includes up to five distinct internal link attempts, preferring a submitted path and then eligible homepage links in document order. A denied link, duplicate redirect or non-HTML result can reduce coverage. We parse the returned HTML with Cheerio. JavaScript-rendered content and external assets are outside this sample.
+
+| Category | Weight | Checks |
+| --- | ---: | --- |
+| SEO | 30 | Non-empty document title, meta description and exactly one H1 per page. One additional check looks for Schema.org markup anywhere in the sample. |
+| Performance | 25 | Each page earns one pass for an HTML response within 1,500 ms and one for a decoded document no larger than 512 KiB. |
+| Accessibility | 20 | A page with images passes if every image has an alt attribute. A page with headings passes if its outline starts at H1 and moves down at most one level at a time. |
+| Crawlability | 25 | HTTPS and a 2xx response per sampled HTML page. Check robots.txt and sitemap XML when available. Count confirmed internal link HTTP errors as failures. |
+
+Each category is the rounded percentage of passed checks. The final score is the rounded weighted mean of measured categories. For example, 100, 67, 100 and 100 yield 92. When no accessibility checks apply, the category is omitted and the other weights sum to 80. Severity orders findings without multiplying their impact. Blocked links, connection failures and HTTP 401, 403 or 429 are recorded separately from confirmed broken links.
+
+The performance budgets are product choices. Timing includes DNS, redirects and HTML transfer, excluding deliberate waits and robots checks. Empty alt text can be appropriate for [decorative images](https://www.w3.org/WAI/tutorials/images/decorative/). These checks cannot determine whether the alternative is useful or a site meets an accessibility standard. The optional PageSpeed panel uses a fixed, labelled UI sample because this build has no PageSpeed key. The sample stays out of the JSON report and score.
+
+## Live audit checks
+
+On 29 December 2026, two separate local test accounts added real websites through the compiled React app. A worker invocation processed each queued entry against the live site. The browser displayed both saved results after reload. The temporary database was discarded after the check. These historical IDs document the test and cannot be opened in a new install.
+
+| Site | Run ID | Start to finish in UTC | HTML pages | Scores in table order | Overall | Findings |
+| --- | --- | --- | ---: | --- | ---: | ---: |
+| www.apple.com | `6b335486b84793e87853ee35` | 06:34:47.372 to 06:34:51.263 | 6 | 100 / 67 / 100 / 100 | 92 | 4 |
+| www.microsoft.com | `6b33548fb84793e87853ee36` | 06:34:56.595 to 06:35:06.008 | 5 | 94 / 70 / 70 / 100 | 85 | 7 |
+
+Four Apple documents exceeded 512 KiB, including 885,534 bytes at `/store`. Microsoft's `/en-in/surface` response took 2,692 ms, contained 637,306 bytes and had no H1. A redirect to an already visited page reduced the Microsoft sample. Site content, regional redirects and network timings vary. Automated tests use fixtures so the build does not depend on these sites.
 
 ## Subscription reconciliation
 

@@ -1,6 +1,6 @@
 # FlowPilot
 
-FlowPilot helps website owners manage their audit schedules. This build includes a plan finder, MongoDB-backed authentication, subscription billing, website management and an admin user list. Scheduled crawls and AI reports are still in development.
+FlowPilot checks public websites and shows owners what the crawler measured on each page. It includes account management, subscriptions, an admin user list, background audits and saved reports. Automatic repeat scheduling and AI suggestions are still in development.
 
 ## Run locally
 
@@ -42,9 +42,18 @@ Open [the dashboard](http://127.0.0.1:5173/dashboard) after sign-in. Enter a pub
 
 1. Choose a permitted interval and select **Add website**. The API checks the address, DNS answers and live HTTP response before saving.
 2. Pause the schedule and reload the page. The saved website still occupies a plan slot. Use **Edit** to replace its address or change its interval.
-3. Resume to recheck the URL. A failed check leaves the schedule paused. The verification date marks a connectivity check. Background audits and report history are pending.
+3. Resume to recheck the URL. A failed check leaves the schedule paused. The verification date marks a connectivity check.
 
 Free allows one daily website. Pro allows ten sites at hourly or daily intervals. Business allows unlimited websites with a shortest interval of 15 minutes. The plan finder previews these options.
+
+## Read an audit
+
+1. Adding a site queues its first audit. The worker runs separately from Express and starts with `npm run dev`. You can close the browser. If a run stays queued, check the worker terminal and its database connection.
+2. Open **Report** on the dashboard. The page refreshes while a run is queued or running. Choose a date in **Run history** to see a previous result. Older entries load ten at a time.
+3. Use **Findings** for evidence and affected URLs, **Pages** for the HTML measurements and **Crawl checks** for robots rules, sitemap and internal link results. The optional PageSpeed preview contains clearly marked sample data. It never contributes to an audit.
+4. A blocked or unreachable homepage produces a failure reason without a score. **Run audit** becomes available when an active site is due. Use it for subsequent runs in this build and for sites saved before the worker was installed.
+
+See [how the score works](DECISIONS.md#scoring-version-1) and [two live audit examples](DECISIONS.md#live-audit-checks).
 
 ## Try billing locally
 
@@ -77,7 +86,7 @@ The automated suite uses simulated provider responses and signed webhook fixture
 
 Run `npm run check` for lint, Vitest, TypeScript checks, the Vite production build and an HTTP smoke test. Account tests start a separate temporary MongoDB process on a free port. The smoke test uses a temporary loopback port. GitHub Actions runs these checks on pushes and pull requests.
 
-To try the compiled client locally, keep MongoDB running, stop the dev servers and set `APP_ORIGIN=http://127.0.0.1:4000` in `.env`. Run `npm run build`, then `npm start`. Open [the compiled app](http://127.0.0.1:4000/plans). Restore port 5173 in `APP_ORIGIN` when returning to Vite.
+To try the compiled client locally, keep MongoDB running, stop the dev servers and set `APP_ORIGIN=http://127.0.0.1:4000` in `.env`. Run `npm run build`, then `npm start`. Run `npm run worker` in another terminal to process queued audits. Open [the compiled app](http://127.0.0.1:4000/plans). Restore port 5173 in `APP_ORIGIN` when returning to Vite.
 
 ## Workspaces
 
@@ -85,9 +94,9 @@ To try the compiled client locally, keep MongoDB running, stop the dev servers a
 | --- | --- |
 | [apps/web](apps/web) | React, Vite, Tailwind and TanStack Query |
 | [apps/api](apps/api) | Express routes, session management, account permissions and database readiness |
-| [apps/worker](apps/worker) | Next scheduled time calculation |
-| [packages/shared](packages/shared) | Account validation, plan catalogue and eligibility checks |
-| [packages/database](packages/database) | Mongoose connection, users, sessions and indexes |
-| [packages/network](packages/network) | Public URL validation and bounded HTTP verification |
+| [apps/worker](apps/worker) | Run claims, page sampling, HTML analysis and scoring |
+| [packages/shared](packages/shared) | Validation, plan rules and report format |
+| [packages/database](packages/database) | Mongoose models, indexes and audit queue |
+| [packages/network](packages/network) | Public URL validation, verification and limited downloads |
 
 See [design decisions](DECISIONS.md) and [security notes](SECURITY.md).
