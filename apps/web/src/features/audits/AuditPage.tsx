@@ -1,0 +1,221 @@
+import { useEffect, useState } from 'react'
+import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query'
+import { history, runDetail, type Report, type RunSummary, type Sample } from '@flowpilot/shared/audits'
+import { api, ApiError, getSession, sessionKey } from '../auth/api.ts'
+import { Icon } from '../../components/Icon.tsx'
+import { Lake } from '../../components/Lake.tsx'
+import './audits.css'
+
+const date = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })
+const when = (iso: string) => date.format(new Date(iso))
+const working = (run?: RunSummary) => run?.status === 'queued' || run?.status === 'running'
+const pathOf = (address: string) => new URL(address).pathname
+
+function PageMeasurements({ report }: { report: Report }) {
+  return report.pages.map(page => (
+    <details className="audit-page" key={page.url}>
+      <summary><strong>{pathOf(page.url)}</strong>
+        <span>{page.https ? 'HTTPS' : 'HTTP'} {page.status}</span>
+        <span>{page.responseMs.toLocaleString()} ms</span>
+        <span>{Math.ceil(page.bytes / 1024)} KiB</span><Icon name="chevron" />
+      </summary>
+      <dl>
+        <div><dt>Title</dt><dd>{page.title || 'Missing'}</dd></div>
+        <div><dt>Meta description</dt><dd>{page.description || 'Missing'}</dd></div>
+        <div><dt>Headings</dt><dd className="heading-counts">{page.headings.map((count, i) =>
+          <span key={i}>H{i + 1} × {count}</span>)}</dd></div>
+        <div><dt>Images</dt><dd>{page.images} total · {page.missingAlt} missing the alt attribute</dd></div>
+        <div><dt>Schema.org</dt><dd>{page.structuredData ? 'Detected' : 'Not detected'}</dd></div>
+      </dl>
+    </details>
+  ))
+}
+
+// Presentation-only fixture. Keep sample values out of saved reports and scoring.
+const pageSpeedSample = [
+  ['Largest Contentful Paint', '2.1 s'],
+  ['Interaction to Next Paint', '180 ms'],
+  ['Cumulative Layout Shift', '0.06'],
+]
+
+function PageSpeedPreview() {
+  return (
+    <details className="vitals-preview">
+      <summary>PageSpeed Insights <span>Sample only</span><Icon name="chevron" /></summary>
+      <p>These example Core Web Vitals are the same for every site. They do not affect your score.</p>
+      <dl>
+        {pageSpeedSample.map(([name, value]) => <div key={name}><dt>{name}</dt><dd>{value}</dd></div>)}
+      </dl>
+    </details>
+  )
+}
+
+function CrawlCheck({ item, title }: { item: Sample; title: string }) {
+  return <li className="crawl-check">
+    <div><strong>{title}</strong><p>{item.url}</p></div>
+    <span className={item.reason ? 'attention' : ''}>{item.reason ?? 'HTTP ' + item.status}</span>
+  </li>
+}
+
+const panels = ['Findings', 'Pages', 'Crawl checks'] as const
+
+function Results({ report }: { report: Report }) {
+  const [panel, setPanel] = useState<typeof panels[number]>('Findings')
+  return (
+    <>
+      <section className="audit-metrics" aria-label="Category scores">
+        {report.categories.map(category => (
+          <div key={category.name} title={category.total ? category.passed + ' of ' + category.total + ' checks passed' : 'No applicable checks'}>
+            <div className="metric-label"><span>{category.name}</span><strong>{category.score ?? '—'}</strong></div>
+            <div className="metric-line">
+              {category.score !== null && <span style={{ width: category.score + '%' }} />}
+            </div>
+          </div>
+        ))}
+      </section>
+      <section className="audit-results" aria-label="Report details">
+        <div className="audit-switch">
+          {panels.map(name => (
+            <button key={name} aria-pressed={name === panel} onClick={() => setPanel(name)}>
+              {name}{name !== 'Crawl checks' && <span>{name === 'Findings' ? report.issues.length : report.pages.length}</span>}
+            </button>
+          ))}
+        </div>
+        <div key={panel} className="audit-list">
+          {panel === 'Findings' && (report.issues.length ? <ol>
+            {report.issues.map(issue => <li key={issue.id} className="audit-finding">
+              <span className={'severity ' + issue.severity}>{issue.severity}</span>
+              <div><strong>{issue.title}</strong><p>{issue.evidence}</p></div>
+              <span>{issue.category}</span>
+              <a title={issue.url} href={issue.url} target="_blank" rel="noreferrer">{pathOf(issue.url)}<Icon name="external" size={14} /></a>
+            </li>)}
+          </ol> : <p className="audit-note">All measured checks passed on the sampled pages.</p>)}
+          {panel === 'Pages' && <>
+            <p className="audit-note">Times include the HTML download. Sizes exclude images, scripts and stylesheets.</p>
+            <PageMeasurements report={report} />
+            <PageSpeedPreview />
+          </>}
+          {panel === 'Crawl checks' && <ul>
+            <CrawlCheck title="Robots policy" item={report.robots} />
+            <CrawlCheck title="Sitemap" item={report.sitemap} />
+            {report.links.map(link => <CrawlCheck key={link.url} title="Internal link" item={link} />)}
+            {!report.links.length && <li className="audit-note">No eligible internal links found.</li>}
+          </ul>}
+        </div>
+      </section>
+    </>
+  )
+}
+
+function ErrorMessage({ error, retry }: { error: Error; retry: () => void }) {
+  return <p className="message" role="alert">{error.message} <button className="text-button" onClick={retry}>Try again</button></p>
+}
+
+export function AuditPage({ userId, siteId }: { userId: string; siteId: string }) {
+  const client = useQueryClient()
+  const [selected, setSelected] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const root = 'websites/' + encodeURIComponent(siteId) + '/runs'
+  const key = ['audits', userId, siteId]
+
+  async function send(path: string, body?: object) {
+    try {
+      return await api(root + path, body)
+    } catch (error) {
+      if (!(error instanceof ApiError) || error.code !== 'SESSION_EXPIRED') throw error
+      const current = await getSession()
+      client.setQueryData(sessionKey, current)
+      if (current?.id !== userId) throw error
+      return api(root + path, body)
+    }
+  }
+
+  const list = useInfiniteQuery({
+    queryKey: key,
+    initialPageParam: '',
+    queryFn: async ({ pageParam }) => history.parse((await send(pageParam ? '?before=' + pageParam : '')).data),
+    getNextPageParam: page => page.hasMore ? page.runs.at(-1)?.id : undefined,
+    refetchInterval: query => working(query.state.data?.pages[0].runs[0]) ? 2000 : false,
+    retry: 1,
+  })
+  const site = list.data?.pages[0]
+  const rows = list.data?.pages.flatMap(page => page.runs) ?? []
+  const latest = rows[0]
+  const run = rows.find(item => item.id === selected) ?? latest
+  const detail = useQuery({
+    queryKey: [...key, run?.id],
+    enabled: run?.status === 'completed',
+    queryFn: async () => runDetail.parse((await send('/' + run.id)).data),
+    staleTime: Infinity, retry: 1,
+  })
+  const [now, setNow] = useState(() => Date.now())
+  const due = site ? Date.parse(site.nextRunAt) : 0
+  useEffect(() => {
+    if (due <= now) return
+    const timer = window.setTimeout(() => setNow(Date.now()), Math.max(0, due - Date.now()) + 100)
+    return () => window.clearTimeout(timer)
+  }, [due, now])
+
+  async function request() {
+    setBusy(true)
+    setError('')
+    try {
+      await send('', {})
+      setSelected('')
+    } catch (error) {
+      setError(error instanceof Error ? error.message : 'Could not queue this audit.')
+    } finally {
+      await list.refetch()
+      setBusy(false)
+    }
+  }
+
+  if (list.isError && !site) return <ErrorMessage error={list.error} retry={() => list.refetch()} />
+  if (!site) return <p className="message" role="status">Loading audits…</p>
+  const data = detail.data?.report
+  const label = !run ? 'No audits' : run.status === 'queued' ? 'Queued' :
+    run.status === 'running' ? 'Checking…' : run.status === 'failed' ? 'Failed' : run.score
+  return (
+    <>
+      <section className="hero audit-hero">
+        <Lake />
+        <div className="verdict" role="status">
+          <h2>{new URL(run?.url ?? site.url).host}</h2>
+          <div className={'name' + (typeof label === 'string' ? ' run-state' : '')} key={label}>
+            {label}{run?.score != null && <small>/ 100</small>}
+          </div>
+          <p>{run?.score != null ? 'Overall audit score' : working(run) ? 'You can leave this page.' : 'Website audit'}</p>
+        </div>
+      </section>
+      <div className="run-bar">
+        {run && <div className="run-picker">
+          <label htmlFor="history"><Icon name="clock" /> Run history</label>
+          <select id="history" value={run.id} onChange={event => setSelected(event.target.value)}>
+            {rows.map(item => <option key={item.id} value={item.id}>
+              {when(item.createdAt)} · {item.score !== null ? item.score + '/100' : item.status}
+            </option>)}
+          </select>
+          {list.hasNextPage && <button className="text-button" disabled={list.isFetchingNextPage}
+            onClick={() => list.fetchNextPage()}>Load older runs</button>}
+        </div>}
+        <div className="run-action">
+          {site.paused ? 'Schedule paused' : working(latest) ? <><span className="site-progress" /> Audit in progress</> :
+            due > now ? 'Next audit available ' + when(site.nextRunAt) :
+              <button className="primary" onClick={request} disabled={busy}>
+                {busy ? 'Queuing…' : 'Run audit'}<Icon name="arrow" />
+              </button>}
+        </div>
+      </div>
+      {run && !working(run) && run.url !== site.url && (
+        <p className="audit-note past-address">This run checked a previous address, {run.url}.</p>
+      )}
+      {error && <p className="audit-note form-error" role="alert">{error}</p>}
+      {list.isError && <ErrorMessage error={list.error} retry={() => list.refetch()} />}
+      {run?.status === 'failed' && <p className="audit-note" role="alert">{run.error}</p>}
+      {run?.status === 'completed' && detail.isPending && <p className="audit-note" role="status">Loading report…</p>}
+      {detail.isError && <ErrorMessage error={detail.error} retry={() => detail.refetch()} />}
+      {data && <Results report={data} key={run.id} />}
+    </>
+  )
+}

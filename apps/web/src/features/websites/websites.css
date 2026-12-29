@@ -64,6 +64,8 @@
 .site-frequency svg { color:var(--pine); }
 .site-frequency span { color:var(--muted); padding-left:10px; border-left:1px solid var(--line); font-weight:500; }
 .site-actions { gap:22px; }
+.site-actions .report-link { color:var(--pine); font-size:15px; font-weight:680; min-height:44px; gap:5px; }
+.report-link:hover { text-decoration:underline; text-underline-offset:4px; }
 .site-toggle { min-height:44px; min-width:113px; padding-inline:12px; justify-content:center; border:1px solid var(--line); border-radius:10px; font-weight:620; font-size:15px; }
 .site-toggle:not(:disabled):hover { background:var(--wash); }
 .site-progress { width:16px; height:16px; border-radius:50%; border:2px solid currentColor; border-top-color:transparent; animation:site-spin .7s linear infinite; }
@@ -91,6 +93,9 @@
   .account-panel summary { gap:10px; }
 }
 @media(max-width:420px) {
+  .site-row .site-actions { justify-content:space-between; gap:6px; }
+  .site-row .site-toggle { min-width:94px; padding-inline:8px; }
+  .site-row .site-actions button { gap:5px; }
   .sites-hero p span::after { content:none; }
   .sites-hero p a { display:block; width:fit-content; }
   .site-editor .options label { font-size:13px; gap:3px; padding-inline:3px; }

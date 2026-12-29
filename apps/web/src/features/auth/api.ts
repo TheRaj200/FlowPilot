@@ -38,6 +38,9 @@ const messages: Record<string, string> = {
   PLAN_MISMATCH: 'The Razorpay plan configuration does not match these monthly prices.',
   PROVIDER_CHANGED: 'The payment provider has changed. Use a separate test account.',
   BAD_SIGNATURE: 'Payment could not be verified. Refresh the subscription status.',
+  AUDIT_NOT_DUE: 'The next audit is not due yet. Check the available time below.',
+  AUDIT_DISABLED: 'Resume this website on a supported schedule before requesting an audit.',
+  REPORT_NOT_FOUND: 'This report is not available for this account.',
 }
 
 export class ApiError extends Error {
@@ -87,5 +90,6 @@ export async function replaceSession(client: QueryClient, user: Account | null) 
   client.removeQueries({ queryKey: ['admin'] })
   client.removeQueries({ queryKey: ['websites'] })
   client.removeQueries({ queryKey: ['billing'] })
+  client.removeQueries({ queryKey: ['audits'] })
   client.setQueryData(sessionKey, user)
 }

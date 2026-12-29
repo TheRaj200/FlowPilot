@@ -10,7 +10,7 @@ export function createLocalApp(auth?: AuthConfig, gateway?: Gateway) {
   const web = fileURLToPath(new URL('../../web/dist/', import.meta.url))
   if (existsSync(web)) {
     app.use(express.static(web))
-    app.get(['/plans', '/login', '/signup', '/forgot-password', '/reset-password', '/dashboard', '/admin', '/billing'],
+    app.get(['/plans', '/login', '/signup', '/forgot-password', '/reset-password', '/dashboard', '/admin', '/billing', '/websites/:websiteId'],
       (_req, res) => res.sendFile('index.html', { root: web }))
   }
   return app

@@ -92,6 +92,7 @@ function SiteRow({ site, locked, pending, edit, toggle }: {
         {site.paused && <span>{site.pausedByPlan ? 'Paused by plan' : 'Paused'}</span>}
       </div>
       <div className="site-actions">
+        <Link className="report-link" to={'/websites/' + site.id}>Report <Icon name="arrow" size={16} /></Link>
         <button type="button" className="text-button" onClick={edit} disabled={locked}>
           <Icon name="edit" size={16} /> Edit
         </button>

@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Link, Navigate, useNavigate } from 'react-router'
+import { Link, Navigate, useNavigate, useParams } from 'react-router'
+import { AuditPage } from '../audits/AuditPage.tsx'
 import type { Account } from '@flowpilot/shared/accounts'
 import { Header } from '../../components/Header.tsx'
 import { Icon } from '../../components/Icon.tsx'
@@ -78,6 +79,7 @@ function Members({ user }: { user: Account }) {
 }
 
 export function ProtectedArea({ admin = false, billing = false }: { admin?: boolean; billing?: boolean }) {
+  const { websiteId } = useParams()
   const client = useQueryClient()
   const navigate = useNavigate()
   const session = useSession()
@@ -102,12 +104,12 @@ export function ProtectedArea({ admin = false, billing = false }: { admin?: bool
     }
   }
 
-  const title = admin ? 'Admin' : billing ? 'Billing' : 'Dashboard'
+  const title = admin ? 'Admin' : billing ? 'Billing' : websiteId ? 'Audit report' : 'Dashboard'
   return (
     <div className="window">
       <title>{title + ' · FlowPilot'}</title>
       <Header title={title}>
-        {admin || billing ? <Link to="/dashboard">Dashboard</Link> : <>
+        {admin || billing || websiteId ? <Link to="/dashboard">Dashboard</Link> : <>
           <Link to="/billing">Billing</Link>
           {user.role === 'admin' && <Link to="/admin">Admin</Link>}
         </>}
@@ -116,7 +118,12 @@ export function ProtectedArea({ admin = false, billing = false }: { admin?: bool
         </button>
       </Header>
       {error && <p className="form-error message" role="alert">{error}</p>}
-      <main>{admin ? <Members user={user} /> : billing ? <Billing key={user.id} user={user} /> : <Overview user={user} />}</main>
+      <main>
+        {websiteId ? <AuditPage key={user.id + websiteId} userId={user.id} siteId={websiteId} />
+          : admin ? <Members user={user} />
+          : billing ? <Billing key={user.id} user={user} />
+          : <Overview user={user} />}
+      </main>
     </div>
   )
 }
