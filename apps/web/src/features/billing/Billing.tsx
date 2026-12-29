@@ -69,7 +69,7 @@ export function Billing({ user }: { user: Account }) {
   const [intent, setIntent] = useState<Intent | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-  const [notice, setNotice] = useState('')
+  const [notice, setNotice] = useState<{ view: BillingView; text: string } | null>(null)
 
   async function send(body?: object) {
     try {
@@ -94,12 +94,13 @@ export function Billing({ user }: { user: Account }) {
   const sub = data?.subscription
   const ongoing = sub && !ended(sub.status) ? sub : null
   const retry = ongoing && ['created', 'failed'].includes(ongoing.status)
-  const blocked = busy || data?.provider === 'unavailable'
+  const blocked = busy || query.isError || data?.provider === 'unavailable'
 
   useEffect(() => {
     if (data && user.plan !== data.plan) {
       void client.invalidateQueries({ queryKey: sessionKey })
       void client.invalidateQueries({ queryKey: ['websites', user.id] })
+      client.removeQueries({ queryKey: ['audits', user.id] })
     }
   }, [client, data, user.plan, user.id])
 
@@ -108,15 +109,18 @@ export function Billing({ user }: { user: Account }) {
     setIntent(null)
     setBusy(true)
     setError('')
-    setNotice('')
+    setNotice(null)
     try {
       let result
+      let failedAttempt = false
       if (action.type === 'checkout') {
         const details = checkout.parse((await send(action)).data)
         if (details.keyId) {
           const proof = await openCheckout(details, user.email)
-          if (!proof) return
-          result = await send({ type: 'verify', response: proof })
+          failedAttempt = proof === 'failed'
+          result = typeof proof === 'string'
+            ? await send({ type: 'refresh', subscriptionId: details.subscriptionId })
+            : await send({ type: 'verify', response: proof })
         } else {
           result = await send({ type: 'demo', subscriptionId: details.subscriptionId, success })
         }
@@ -126,9 +130,13 @@ export function Billing({ user }: { user: Account }) {
       }
       const next = billingView.parse(result.data)
       client.setQueryData(key, next)
-      if (action.type === 'cancel' && next.subscription && ended(next.subscription.status)) {
-        setNotice('Cancelled. Your current plan is Free.')
-      } else if (next.plan !== data.plan) setNotice('Your plan is now ' + next.plan + '.')
+      if (failedAttempt && next.subscription?.status === 'created') {
+        setNotice({ view: next, text: 'Payment failed. You can resume checkout.' })
+      } else if (action.type === 'cancel' && next.subscription && ended(next.subscription.status)) {
+        setNotice({ view: next, text: 'Cancelled. Your current plan is Free.' })
+      } else if (next.plan !== data.plan && next.subscription?.status === 'active') {
+        setNotice({ view: next, text: 'Your plan is now ' + next.plan + '.' })
+      }
     } catch (error) {
       setError(error instanceof Error ? error.message : 'Please refresh and try again.')
     } finally {
@@ -140,7 +148,9 @@ export function Billing({ user }: { user: Account }) {
   if (query.isPending) return <p className="message" role="status">Loading billing…</p>
   if (!data) return <div className="message" role="alert">Could not load billing.{' '}
     <button className="text-button" onClick={() => query.refetch()}>Try again</button></div>
-  const message = statusMessage(data)
+  const message = notice && data.provider === notice.view.provider && data.plan === notice.view.plan &&
+    sub?.subscriptionId === notice.view.subscription?.subscriptionId && sub?.status === notice.view.subscription?.status
+    ? notice.text : statusMessage(data)
   return (
     <>
       <section className="hero billing-hero">
@@ -161,9 +171,12 @@ export function Billing({ user }: { user: Account }) {
             <Link to="/plans">Plan finder <Icon name="arrow" size={16} /></Link>
           </div>
         </div>
-        {error && <p role="alert" className="form-error">{error}</p>}
+        {query.isError ? <p role="alert" className="form-error">
+          Billing may be out of date.{' '}
+          <button className="text-button" disabled={query.isFetching} onClick={() => query.refetch()}>Try again</button>
+        </p> : error && <p role="alert" className="form-error">{error}</p>}
         <div role="status" className="bill-status">
-          {busy ? 'Confirming billing status…' : message || notice}
+          {busy ? 'Confirming billing status…' : !query.isError && message}
         </div>
         <div className="tiers">
           {plans.map(plan => {
@@ -199,7 +212,7 @@ export function Billing({ user }: { user: Account }) {
           </button>
         </div>}
       </section>
-      {intent && <Confirm action={intent} data={data} close={() => setIntent(null)} submit={result => run(intent, result)} />}
+      {intent && !blocked && <Confirm action={intent} data={data} close={() => setIntent(null)} submit={result => run(intent, result)} />}
     </>
   )
 }

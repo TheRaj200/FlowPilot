@@ -75,6 +75,8 @@ function SiteRow({ site, locked, pending, edit, toggle }: {
   const label = address.host + (address.pathname === '/' ? '' : address.pathname) + address.search
   const frequency = schedules.find(item => item.minutes === site.intervalMinutes)?.label
   const verified = new Date(site.verifiedAt)
+  // Preview the toggle without changing the last confirmed row in the query cache.
+  const paused = pending ? !site.paused : site.paused
   return (
     <li className="site-row" aria-busy={pending}>
       <div className="site-identity">
@@ -90,7 +92,7 @@ function SiteRow({ site, locked, pending, edit, toggle }: {
       </div>
       <div className="site-frequency">
         <Icon name="clock" size={17} /> {frequency}
-        {site.paused ? <span>{site.pausedByPlan ? 'Paused by plan' : 'Paused'}</span> :
+        {paused ? <span>{site.pausedByPlan ? 'Paused by plan' : 'Paused'}</span> :
           <small>
             {site.retryAt ? <time dateTime={site.retryAt}>Retry at {timeLabel(site.retryAt)}</time> :
               site.active ? <span className="active-run">{site.active === 'running' ? 'Checking…' : 'Queued'}</span> :

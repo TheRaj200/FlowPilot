@@ -2,6 +2,7 @@
 .bar-actions { gap:20px; font-size:15px; font-weight:650; color:var(--pine); }
 .bar-actions :is(a,button) { min-height:44px; display:inline-flex; align-items:center; }
 .bar-actions a.join { padding:0 16px; background:var(--pine); color:var(--sheet); border-radius:9px; min-height:40px; }
+.bar-actions a.join span:last-child { display:none; }
 .bar-actions a:hover, .bar-actions button:hover, .profile a:hover, .auth-content a:not(.primary):hover,
 .text-button:hover, .danger:hover { text-decoration:underline; text-underline-offset:4px; }
 .auth-layout {
@@ -125,9 +126,12 @@
   .bar h1 { position:absolute; clip-path:inset(50%); width:1px; height:1px; overflow:hidden; }
 }
 @media(max-width:720px) {
-  .bar-actions a.join { display:none; }
+  .bar-actions a.join { padding-inline:12px; }
+  .bar-actions a.join span:first-child { display:none; }
+  .bar-actions a.join span:last-child { display:inline; }
 }
 @media(max-width:370px) {
+  .bar-actions a.join { padding-inline:9px; }
   .auth-layout .bar, .bar-actions, .window .bar { gap:6px; }
   .bar .theme { width:36px; }
   .auth-main { padding-inline:16px; }

@@ -130,7 +130,7 @@ export function PlanFinder() {
       <Header title="Plan finder">
         {user ? <><Link to="/dashboard">Dashboard</Link><Link to="/billing">Billing</Link></> : <>
           <Link to="/login">Sign in</Link>
-          <Link className="join" to="/signup">Create account</Link>
+          <Link className="join" to="/signup"><span>Create account</span><span>Sign up</span></Link>
         </>}
       </Header>
       <main>

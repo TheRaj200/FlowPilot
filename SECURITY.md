@@ -48,6 +48,10 @@ Model suggestions can still be incorrect. A human should verify them before edit
 
 ## Billing
 
+Keep all merchant settings in the ignored `.env` or the API's private deployment environment. The setup command contacts the fixed Razorpay API host with a Test Mode key pair, rejects redirects and saves missing plan IDs locally. The setup output omits credential values and response bodies. The read-only check verifies both plans. Neither command registers the webhook.
+
+The API checks plan ID, currency, amount and monthly interval before granting a paid tier on a provider refresh. Oversized or compressed webhook requests are rejected. Unverified browser callbacks never grant a tier. Closing the checkout causes a fresh status check to handle a charge that completed before the callback arrived.
+
 Razorpay uses Test Mode only. The client receives the public test key ID and an owner-bound subscription ID. API and webhook secrets stay on the server. Checkout and webhook signatures use separate secrets and timing-safe comparisons. The webhook endpoint verifies the unparsed request body following [Razorpay's validation guidance](https://razorpay.com/docs/webhooks/validate-test/). It does not require a browser session. User-initiated billing writes require authentication and the same origin and header checks as other account actions.
 
 The local simulator requires a loopback application origin, a non-production environment and empty Razorpay settings. Partial or live credentials disable checkout. Use separate databases for demo and hosted environments. Simulator grants are persistent local test data. This build has no automated provider migration, periodic billing reconciliation or secret rotation. Test actual dashboard delivery and retries before relying on hosted billing.

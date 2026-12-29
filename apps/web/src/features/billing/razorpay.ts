@@ -9,7 +9,7 @@ type Razorpay = new (options: {
   handler: (response: unknown) => void
   modal: { ondismiss: () => void }
   theme: { color: string }
-}) => { open: () => void }
+}) => { open: () => void; on: (name: 'payment.failed', callback: () => void) => void }
 
 declare global {
   interface Window { Razorpay?: Razorpay }
@@ -39,18 +39,21 @@ export async function openCheckout(details: Checkout, email: string) {
   const key = details.keyId
   if (!key?.startsWith('rzp_test_')) throw new Error('Test checkout is unavailable.')
   const Razorpay = await loadCheckout()
-  return new Promise<ReturnType<typeof confirmation.parse> | null>((resolve, reject) => {
+  return new Promise<ReturnType<typeof confirmation.parse> | 'dismissed' | 'failed'>((resolve, reject) => {
+    let failed = false
     const checkout = new Razorpay({
       key, subscription_id: details.subscriptionId, name: 'FlowPilot',
       description: details.plan + ' monthly subscription', prefill: { email },
       handler: value => {
         const result = confirmation.strip().safeParse(value)
-        if (result.success) resolve(result.data)
+        if (result.success && result.data.razorpay_subscription_id === details.subscriptionId) resolve(result.data)
         else reject(new Error('Could not read the payment confirmation. Refresh the status.'))
       },
-      modal: { ondismiss: () => resolve(null) },
+      modal: { ondismiss: () => resolve(failed ? 'failed' : 'dismissed') },
       theme: { color: '#11634f' },
     })
+    // The same modal can retry after a failed attempt. A later success takes precedence.
+    checkout.on('payment.failed', () => { failed = true })
     checkout.open()
   })
 }
