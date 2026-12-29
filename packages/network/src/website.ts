@@ -8,9 +8,11 @@ import ipaddr from 'ipaddr.js'
 
 export class WebsiteError extends Error {
   code: string
-  constructor(code: string) {
+  retryAfter?: string
+  constructor(code: string, retryAfter?: string) {
     super(code)
     this.code = code
+    this.retryAfter = retryAfter
   }
 }
 
@@ -39,7 +41,7 @@ export function websiteUrl(value: string): URL {
 }
 
 type Address = { address: string; family: number }
-type Reply = { status: number; location?: string; type?: string; body?: Buffer }
+type Reply = { status: number; location?: string; type?: string; body?: Buffer; retryAfter?: string }
 type Transport = {
   resolve: (hostname: string) => Promise<Address[]>
   request: (url: URL, address: Address, signal: AbortSignal, maxBytes?: number) => Promise<Reply>
@@ -90,7 +92,8 @@ const network: Transport = {
         'Accept-Encoding': 'identity',
       },
     }, res => {
-      const reply = { status: res.statusCode ?? 0, location: res.headers.location, type: res.headers['content-type'] }
+      const reply = { status: res.statusCode ?? 0, location: res.headers.location,
+        type: res.headers['content-type'], retryAfter: res.headers['retry-after'] }
       if (!maxBytes || reply.status < 200 || reply.status >= 300) {
         resolve(reply)
         res.destroy()

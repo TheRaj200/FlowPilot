@@ -1,53 +1,72 @@
-import { randomUUID } from 'node:crypto'
 import { User } from '@flowpilot/database/accounts'
 import { AuditRun, publicAddress } from '@flowpilot/database/audits'
 import { Website } from '@flowpilot/database/websites'
 import { report } from '@flowpilot/shared/audits'
 import { plans, supportsSchedule } from '@flowpilot/shared/plans'
 import { crawl, reason } from './crawl.ts'
+import { claimReady } from './queue.ts'
+import { retryTime } from './retry.ts'
 import { nextAuditAt } from './schedule.ts'
 
-export async function processOne(execute = crawl) {
-  const now = new Date()
-  const leaseToken = randomUUID()
-  const run = await AuditRun.findOneAndUpdate({
-    scheduledFor: { $lte: now },
-    $or: [{ status: 'queued' }, { status: 'running', leaseUntil: { $lte: now } }],
-  }, { $set: { status: 'running', leaseToken, leaseUntil: new Date(now.getTime() + 180_000), startedAt: now } },
-  { sort: { scheduledFor: 1 }, returnDocument: 'after' })
-  if (!run) return false
+const release = { leaseUntil: 1, leaseToken: 1 }
 
+export async function processOne(execute = crawl) {
+  const claim = await claimReady(new Date())
+  if (!claim) return false
+  const { run, leaseToken } = claim
   const guard = { _id: run.id, leaseToken, status: 'running' } as const
-  const release = { leaseUntil: 1, leaseToken: 1 }
-  const site = await Website.findOne({ _id: run.websiteId, ownerId: run.ownerId })
-  const user = await User.findOne({ _id: run.ownerId, disabledAt: null })
+  const [site, user] = await Promise.all([
+    Website.findOne({ _id: run.websiteId, ownerId: run.ownerId }),
+    User.findOne({ _id: run.ownerId, disabledAt: null }).select('plan'),
+  ])
   const plan = plans.find(item => item.name === user?.plan)
 
-  if (!site || !plan || site.paused || !supportsSchedule(plan, site.intervalMinutes)) {
-    await AuditRun.updateOne(guard, {
-      $set: { status: 'failed', finishedAt: new Date(), error: 'The website or account is no longer active on this schedule.' },
-      $unset: release,
-    })
-    // No request was made. Leave a fresh due slot for a later resume.
+  async function skip(error: string) {
+    // Leave a distinct slot when a user resumes a site that was paused before dispatch.
     await Website.updateOne({ _id: run.websiteId, nextRunAt: run.scheduledFor },
-      { $set: { nextRunAt: new Date(now.getTime() + 1) } })
+      { $set: { nextRunAt: new Date(Date.now() + 1) } })
+    await AuditRun.updateOne(guard, {
+      $set: { status: 'failed', finishedAt: new Date(), error }, $unset: release,
+    })
     return true
   }
 
-  // Reserve the interval before sending requests. Recovery retains the original run ID.
-  const nextRunAt = nextAuditAt(plan, site.intervalMinutes, now, now)
-  await Website.updateOne({ _id: site.id, nextRunAt: run.scheduledFor }, { $set: { nextRunAt } })
+  if (!site || !plan || site.paused || !supportsSchedule(plan, site.intervalMinutes)) {
+    return skip('The website or account is no longer active on this schedule.')
+  }
   const url = publicAddress(site.url)
+  if (site.lastRunId?.equals(run._id) && run.url !== url) {
+    return skip('The website address changed before the audit could resume.')
+  }
+
+  // Compare the original due slot for new work. Only the same run can recover its reservation.
+  const now = new Date()
+  const nextRunAt = nextAuditAt(plan, site.intervalMinutes, now)
+  const reserved = await Website.updateOne({
+    _id: site._id, ownerId: run.ownerId, paused: false, url: site.url, intervalMinutes: site.intervalMinutes,
+    $or: [{ nextRunAt: run.scheduledFor }, { lastRunId: run._id }],
+  }, { $set: { lastRunId: run._id, lastStartedAt: now, nextRunAt } })
+  if (!reserved.matchedCount) return skip('The schedule changed before this audit started.')
+
   let outcome
   try {
     const data = report.parse(await execute(site.url))
     outcome = { status: 'completed', report: data, score: data.score }
   } catch (error) {
-    outcome = { status: 'failed', error: reason(error) }
+    const at = new Date()
+    const retryAt = retryTime(error, run.attempts, at)
+    const message = reason(error)
+    if (retryAt) {
+      await AuditRun.updateOne(guard, {
+        $set: { url, status: 'queued', retryAt, error: message },
+        $push: { retries: { at, reason: message, retryAt } }, $unset: release,
+      })
+      return true
+    }
+    outcome = { status: 'failed', error: message }
   }
   await AuditRun.updateOne(guard, {
-    $set: { url, ...outcome, finishedAt: new Date() },
-    $unset: release,
+    $set: { url, ...outcome, finishedAt: new Date() }, $unset: release,
   })
   return true
 }

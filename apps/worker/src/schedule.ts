@@ -1,7 +1,7 @@
 import { supportsSchedule, type Plan } from '@flowpilot/shared/plans'
 
-// Coalesce missed slots after downtime. Keep the original cadence to avoid drift.
-export function nextAuditAt(plan: Plan, minutes: number, due: Date, now: Date): Date {
+// Use the actual start as the anchor when reserving an interval after a delayed dispatch.
+export function nextAuditAt(plan: Plan, minutes: number, due: Date, now = due): Date {
   if (!supportsSchedule(plan, minutes)) throw new RangeError('Schedule outside plan limits')
   const interval = minutes * 60_000
   const elapsed = now.getTime() - due.getTime()

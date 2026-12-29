@@ -4,6 +4,7 @@ import { readPublic, websiteUrl, WebsiteError } from '@flowpilot/network/website
 import type { Sample } from '@flowpilot/shared/audits'
 import { displayUrl, parsePage } from './html.ts'
 import { scoreAudit } from './score.ts'
+import { transient } from './retry.ts'
 
 type Download = Awaited<ReturnType<typeof readPublic>>
 const agent = 'FlowPilot'
@@ -12,6 +13,7 @@ const html = /^(text\/html|application\/xhtml\+xml)(;|$)/i
 const messages: Record<string, string> = {
   ROBOTS_BLOCKED: 'Blocked by robots.txt.',
   ROBOTS_UNAVAILABLE: 'Could not read the robots.txt policy. No pages were crawled.',
+  ROBOTS_TEMPORARY: 'The robots.txt policy is temporarily unavailable.',
   ROBOTS_DELAY: 'The requested crawl delay exceeds the run time limit.',
   OUTSIDE_SITE: 'Redirect leaves the allowed site.',
   ALREADY_VISITED: 'Page already visited.',
@@ -72,10 +74,13 @@ export async function crawl(input: string, download = readPublic, spacingMs = 40
         if (!sameHost(file, next)) throw new WebsiteError('OUTSIDE_SITE')
         await pace(signal)
       },
-    }).catch(() => { throw new WebsiteError('ROBOTS_UNAVAILABLE') })
+    }).catch(error => {
+      throw new WebsiteError(transient(error) ? 'ROBOTS_TEMPORARY' : 'ROBOTS_UNAVAILABLE')
+    })
     const missing = result.status === 404 || result.status === 410
     if (!missing && (result.status !== 200 || html.test(result.type ?? ''))) {
-      throw new WebsiteError('ROBOTS_UNAVAILABLE')
+      const temporary = transient(new WebsiteError('HTTP_' + result.status))
+      throw new WebsiteError(temporary ? 'ROBOTS_TEMPORARY' : 'ROBOTS_UNAVAILABLE', result.retryAfter)
     }
     const rules = robotsParser(file.href, missing ? '' : result.body?.toString('utf8') ?? '')
     const entry = { rules, info: sample(file, result) }
@@ -100,7 +105,7 @@ export async function crawl(input: string, download = readPublic, spacingMs = 40
   }
 
   const home = await read(start, 'home')
-  if (home.status < 200 || home.status >= 300) throw new WebsiteError('HTTP_' + home.status)
+  if (home.status < 200 || home.status >= 300) throw new WebsiteError('HTTP_' + home.status, home.retryAfter)
   if (!home.body?.length || !html.test(home.type ?? '')) throw new WebsiteError('HTML_REQUIRED')
   const { facts, links: candidates } = parsePage(home.url, home.body, home.status, home.responseMs)
   const pages = [facts]

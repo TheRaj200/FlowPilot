@@ -8,6 +8,8 @@ const websiteSchema = new Schema({
   paused: { type: Boolean, required: true, default: false },
   pausedByPlan: { type: Boolean, default: false },
   nextRunAt: { type: Date, required: true, default: Date.now },
+  lastStartedAt: Date,
+  lastRunId: Schema.Types.ObjectId,
   verifiedAt: { type: Date, required: true, default: Date.now },
 }, { timestamps: true, versionKey: 'version' })
 
