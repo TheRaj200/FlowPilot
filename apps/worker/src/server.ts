@@ -2,6 +2,8 @@ import { setTimeout as wait } from 'node:timers/promises'
 import { connectDatabase, disconnectDatabase } from '@flowpilot/database/connection'
 import { processOne } from './runner.ts'
 import { enqueueDue } from './queue.ts'
+import { gemini } from './ai/gemini.ts'
+import { processSuggestions } from './ai/runner.ts'
 
 const uri = process.env.MONGODB_URI
 if (!uri) {
@@ -26,9 +28,14 @@ async function poll(task: () => Promise<boolean | void>, interval: number, name:
 
 try {
   await connectDatabase(uri)
-  console.log('Audit scheduler and worker ready.')
+  const advisor = gemini(process.env.FLOWPILOT_GEMINI_API_KEY)
+  console.log('Audit scheduler and worker ready. AI', process.env.FLOWPILOT_GEMINI_API_KEY ? advisor.model : 'unconfigured')
   // Long downloads should never stop the scheduler from queueing another site's audit.
-  await Promise.all([poll(enqueueDue, 5000, 'Scheduler'), poll(processOne, 2000, 'Worker')])
+  await Promise.all([
+    poll(enqueueDue, 5000, 'Scheduler'),
+    poll(processOne, 2000, 'Worker'),
+    poll(() => processSuggestions(advisor), 2500, 'Suggestions'),
+  ])
 } catch {
   console.error('Audit worker could not connect. Check MONGODB_URI.')
   process.exitCode = 1

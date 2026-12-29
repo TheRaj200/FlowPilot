@@ -51,7 +51,9 @@ export async function processOne(execute = crawl) {
   let outcome
   try {
     const data = report.parse(await execute(site.url))
-    outcome = { status: 'completed', report: data, score: data.score }
+    // The job marker and the report share one guarded write. AI never receives crawler buffers.
+    outcome = { status: 'completed', report: data, score: data.score,
+      ...(plan.ai && { ai: { status: data.issues.length ? 'queued' : 'ready', attempts: 0, items: [] } }) }
   } catch (error) {
     const at = new Date()
     const retryAt = retryTime(error, run.attempts, at)

@@ -41,7 +41,24 @@ export const runSummary = z.object({
   score: percent.nullable(), error: z.string().nullable(),
 })
 export type RunSummary = z.infer<typeof runSummary>
-export const runDetail = runSummary.extend({ report: report.nullable() })
+const plain = (max: number) => z.string().trim().min(3).max(max)
+  .refine(value => !/(?:https?:|javascript:|www\.|<[^>]*>|[\r\n])/i.test(value))
+
+export const suggestion = z.strictObject({
+  issueId: z.string().regex(/^issue-\d+$/),
+  headline: plain(90),
+  action: plain(400),
+  verify: plain(250),
+})
+export type Suggestion = z.infer<typeof suggestion>
+export const suggestionList = z.array(suggestion).min(1).max(4)
+export const suggestions = z.object({
+  status: z.enum(['available', 'queued', 'running', 'failed', 'ready']),
+  attempts: measurement, retryAt: z.iso.datetime().nullable(), error: z.string().nullable(),
+  model: z.string().nullable(), items: z.array(suggestion).max(4),
+})
+export type Suggestions = z.infer<typeof suggestions>
+export const runDetail = runSummary.extend({ report: report.nullable(), suggestions: suggestions.nullable() })
 export const history = z.object({
   url: z.string(), paused: z.boolean(), nextRunAt: z.iso.datetime(),
   runs: z.array(runSummary), hasMore: z.boolean(),

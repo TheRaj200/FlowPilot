@@ -12,9 +12,14 @@ export function transient(error: unknown): error is WebsiteError {
 }
 
 export function retryTime(error: unknown, attempts: number, now: Date) {
+  if (!transient(error)) return null
+  return nextRetry(attempts, now, error.retryAfter)
+}
+
+export function nextRetry(attempts: number, now: Date, retryAfter?: string) {
   const delay = backoff[attempts - 1]
-  if (!delay || !transient(error)) return null
-  const header = error.retryAfter?.trim() ?? ''
+  if (!delay) return null
+  const header = retryAfter?.trim() ?? ''
   const requested = /^\d+$/.test(header) ? Number(header) * 1000 : Date.parse(header) - now.getTime()
   const wait = Math.max(delay, Number.isNaN(requested) ? 0 : requested)
   // Never retry sooner than requested. Long cooldowns belong to the next scheduled run.

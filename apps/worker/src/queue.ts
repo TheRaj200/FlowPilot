@@ -4,7 +4,7 @@ import { AuditRun, queueAudit, type DueSite } from '@flowpilot/database/audits'
 import { Website } from '@flowpilot/database/websites'
 import { plans, schedules, supportsSchedule } from '@flowpilot/shared/plans'
 
-const ownerPlan = [
+export const ownerPlan = [
   { $lookup: { from: User.collection.name, localField: 'ownerId', foreignField: '_id', as: 'account' } },
   { $set: { plan: { $cond: [
     { $arrayElemAt: ['$account.disabledAt', 0] }, null, { $arrayElemAt: ['$account.plan', 0] },

@@ -1,6 +1,23 @@
 import { model, Schema } from 'mongoose'
 import { Website } from './websites.ts'
 
+const aiSchema = new Schema({
+  status: { type: String, required: true, enum: ['queued', 'running', 'ready', 'failed'] as const },
+  attempts: { type: Number, required: true, default: 0 },
+  retryAt: Date,
+  leaseUntil: Date,
+  leaseToken: { type: String, select: false },
+  error: String,
+  model: String,
+  finishedAt: Date,
+  items: { type: [new Schema({
+    issueId: { type: String, required: true },
+    headline: { type: String, required: true },
+    action: { type: String, required: true },
+    verify: { type: String, required: true },
+  }, { _id: false })], default: [] },
+}, { _id: false })
+
 const runSchema = new Schema({
   ownerId: { type: Schema.Types.ObjectId, required: true, ref: 'User' },
   websiteId: { type: Schema.Types.ObjectId, required: true, ref: 'Website' },
@@ -20,6 +37,7 @@ const runSchema = new Schema({
   leaseToken: { type: String, select: false },
   score: Number,
   report: Schema.Types.Mixed,
+  ai: { type: aiSchema, default: undefined },
   error: String,
 }, { timestamps: true })
 
@@ -31,6 +49,7 @@ runSchema.index({ websiteId: 1 }, {
 runSchema.index({ status: 1, retryAt: 1, scheduledFor: 1 })
 runSchema.index({ status: 1, leaseUntil: 1, scheduledFor: 1 })
 runSchema.index({ ownerId: 1, websiteId: 1, _id: -1 })
+runSchema.index({ 'ai.status': 1, 'ai.retryAt': 1, 'ai.leaseUntil': 1 }, { sparse: true })
 
 export const AuditRun = model('AuditRun', runSchema)
 
