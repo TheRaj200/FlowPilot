@@ -48,6 +48,14 @@ describe('bounded HTML audit', () => {
     expect(result.score).toBe(77)
   })
 
+  it('distinguishes SVG labels from page titles and preserves decorative image alternatives', async () => {
+    const { download } = fixtures({ '/': '<h1>Home</h1><h3>News</h3><svg><title>Logo</title></svg><img alt="">' })
+    const result = await crawl(origin, download, 0)
+    expect(result.pages[0]).toMatchObject({ title: '', images: 1, missingAlt: 0 })
+    expect(result.issues.map(item => item.title)).toContain('Missing page title')
+    expect(result.issues.map(item => item.evidence)).toContain('1 jump in the heading outline.')
+  })
+
   it('allows a missing robots file and includes at most six HTML pages', async () => {
     const files: Record<string, string | number> = { '/robots.txt': 404, '/': home }
     for (let i = 1; i <= 9; i++) {

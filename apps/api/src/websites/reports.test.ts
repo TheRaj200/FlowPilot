@@ -103,3 +103,36 @@ it('does not fetch paused sites and reclaims an expired worker lease', async () 
   expect(fetch).toHaveBeenCalledTimes(1)
   expect((await AuditRun.findById(result.body.data.id))?.status).toBe('completed')
 })
+
+it('paginates earlier runs without gaps when a new run arrives', async () => {
+  const site = await Website.findById(siteId).orFail()
+  const record = (n: number) => ({
+    ownerId: site.ownerId, websiteId: site.id, scheduledFor: new Date(n), status: 'failed' as const,
+    url: 'https://www.apple.com/', error: 'Website did not respond.',
+  })
+  await AuditRun.insertMany(Array.from({ length: 12 }, (_, i) => record(i)))
+  const first = (await owner.get(runs).expect(200)).body.data
+  expect(first.runs).toHaveLength(10)
+  expect(first.hasMore).toBe(true)
+  const added = await AuditRun.create(record(12))
+  const older = (await owner.get(runs + '?before=' + first.runs.at(-1).id).expect(200)).body.data
+  expect(older.hasMore).toBe(false)
+  const ids = [...first.runs, ...older.runs].map(row => row.id)
+  expect(ids).toHaveLength(13)
+  expect(new Set(ids).size).toBe(13)
+  expect(ids).not.toContain(added.id)
+  await owner.get(runs + '?before=invalid').expect(404)
+})
+
+it('rejects a late result from a worker whose lease has been reassigned', async () => {
+  await processOne(async () => {
+    await AuditRun.updateOne({ websiteId: siteId }, { leaseUntil: new Date(0) })
+    expect(await processOne(execute)).toBe(true)
+    throw new WebsiteError('SITE_TIMEOUT')
+  })
+  expect(await AuditRun.countDocuments({ websiteId: siteId })).toBe(1)
+  const done = await AuditRun.findOne({ websiteId: siteId }).orFail()
+  expect(done.status).toBe('completed')
+  expect(done.error).toBeUndefined()
+  expect(done.report.pages[0].title).toBe('Audit fixture')
+})

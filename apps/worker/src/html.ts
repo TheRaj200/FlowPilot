@@ -31,7 +31,7 @@ export function parsePage(url: URL, body: Buffer, status: number, responseMs: nu
   })
   const facts: PageFacts = {
     url: displayUrl(url), status, responseMs, bytes: body.byteLength, https: url.protocol === 'https:',
-    title: $('title').first().text().trim().replace(/\s+/g, ' ').slice(0, 240),
+    title: $('head > title').first().text().trim().replace(/\s+/g, ' ').slice(0, 240),
     description: ($('meta[name="description" i]').first().attr('content') ?? '').trim().slice(0, 400),
     headings, headingSkips, images: $('img').length, missingAlt: $('img:not([alt])').length, structuredData,
   }
