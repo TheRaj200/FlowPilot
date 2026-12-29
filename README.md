@@ -1,19 +1,34 @@
 # FlowPilot
 
-FlowPilot helps website owners choose an audit schedule. The current build includes a public plan finder, an Express API and shared plan rules. Authentication, checkout, persistence of user data, scheduled crawls and AI reports are still in development.
+FlowPilot helps website owners choose an audit schedule. This build includes a plan finder, account dashboard, MongoDB-backed authentication and an admin user list. Checkout, website management, scheduled crawls and AI reports are still in development.
 
 ## Run locally
 
-Use Node.js 24 and npm 10 or newer. Run these commands from the repository root.
+Use Node.js 24 and npm 10 or newer. In a fresh checkout, run these commands from the repository root.
 
 ```sh
 npm ci
+npm run db
+```
+
+Leave this terminal open. The first run downloads MongoDB Community if necessary. On a slow connection, set `MONGOMS_SYSTEM_BINARY` to the full path of an existing `mongod` executable to skip the download. The server binds to loopback on port 27027 and persists data under `.local/mongo`. The script creates an ignored `.env` with a random signing secret when no file exists.
+
+In a second terminal at the repository root, run
+
+```sh
 npm run dev
 ```
 
-Open [the plan finder](http://127.0.0.1:5173/plans). Vite forwards requests under `/api` to Express on port 4000. The plan finder works without credentials or a database.
+Open [sign up](http://127.0.0.1:5173/signup) to create a Free account or try the [public plan finder](http://127.0.0.1:5173/plans). Vite forwards requests under `/api` to Express on port 4000. Use the exact origin configured in `.env`.
 
-For the optional database connection, copy `.env.example` to `.env` at the repository root, supply a local or Atlas `MONGODB_URI`, and restart both processes. Only use a dedicated development database.
+To use an existing development database, skip `npm run db`, copy `.env.example` to `.env`, set `MONGODB_URI` and generate `AUTH_SECRET` using the command in that file. Restart the API after configuration changes.
+
+## Verify accounts
+
+1. Sign up with an email and a password of 10 to 128 characters. Reload the dashboard, sign out, then sign back in.
+2. Select **Forgot password?** on the sign-in screen. The local mail adapter writes the latest link to `.local/last-reset.txt`. Open the complete URL including the fragment. The link expires in 15 minutes and can be redeemed once. A new password invalidates every previous session.
+3. For local admin testing, create a second account that you control. Run `npm run make-admin -- your-email@example.org` with that account's address. Sign in again and open **Admin** to inspect users and disable a disposable test account. This build has no re-enable action.
+4. If accounts are unavailable, check the readiness URL and the API terminal. Verify that port 27027 is available and the first terminal is running. See `.local/mongod.log` for database startup details.
 
 | Request | Expected result |
 | --- | --- |
@@ -30,18 +45,18 @@ For the optional database connection, copy `.env.example` to `.env` at the repos
 
 ## Verification
 
-Run `npm run check` for lint, Vitest, TypeScript checks, the Vite production build and an HTTP smoke test. The smoke test uses a temporary loopback port. GitHub Actions runs these checks on pushes and pull requests.
+Run `npm run check` for lint, Vitest, TypeScript checks, the Vite production build and an HTTP smoke test. Account tests start a separate temporary MongoDB process on a free port. The smoke test uses a temporary loopback port. GitHub Actions runs these checks on pushes and pull requests.
 
-To try the compiled client locally, stop the dev servers, run `npm run build`, then `npm start`. Open [the compiled app](http://127.0.0.1:4000/plans).
+To try the compiled client locally, keep MongoDB running, stop the dev servers and set `APP_ORIGIN=http://127.0.0.1:4000` in `.env`. Run `npm run build`, then `npm start`. Open [the compiled app](http://127.0.0.1:4000/plans). Restore port 5173 in `APP_ORIGIN` when returning to Vite.
 
 ## Workspaces
 
 | Path | Responsibility |
 | --- | --- |
 | [apps/web](apps/web) | React, Vite, Tailwind and TanStack Query |
-| [apps/api](apps/api) | Express routes, process health and database readiness |
+| [apps/api](apps/api) | Express routes, session management, account permissions and database readiness |
 | [apps/worker](apps/worker) | Next scheduled time calculation |
-| [packages/shared](packages/shared) | Plan schema, catalogue and eligibility checks |
-| [packages/database](packages/database) | Mongoose connection lifecycle |
+| [packages/shared](packages/shared) | Account validation, plan catalogue and eligibility checks |
+| [packages/database](packages/database) | Mongoose connection, users, sessions and indexes |
 
 See [design decisions](DECISIONS.md) and [security notes](SECURITY.md).
