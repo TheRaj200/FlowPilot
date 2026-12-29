@@ -2,7 +2,9 @@ import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router'
 import { useSession } from '../auth/api.ts'
-import { planSchema, schedules, supports, type Plan, type Interval } from '@flowpilot/shared/plans'
+import { offer, type Offer } from '@flowpilot/shared/billing'
+import { price } from '../billing/price.ts'
+import { schedules, supports, type Interval } from '@flowpilot/shared/plans'
 import { Header } from '../../components/Header.tsx'
 import { Icon } from '../../components/Icon.tsx'
 import { Lake } from '../../components/Lake.tsx'
@@ -11,25 +13,26 @@ async function getPlans(signal: AbortSignal) {
   const response = await fetch('/api/v1/plans', { signal })
   if (!response.ok) throw new Error('Cannot load plans')
   const { data } = await response.json()
-  return planSchema.array().length(3).parse(data)
+  return offer.array().min(1).parse(data)
 }
 
-function PlanTable({ catalog, active }: { catalog: Plan[]; active: Plan }) {
+function PlanTable({ catalog, active }: { catalog: Offer[]; active: Offer }) {
   return (
     <table>
       <caption className="sr-only">Plan limits. {active.name} is the recommended plan.</caption>
       <thead>
-        <tr><th>Plan</th><th>Websites</th><th>Fastest audit</th><th>AI fixes</th><th>Queue</th></tr>
+        <tr><th>Plan</th><th>Monthly price</th><th>Websites</th><th>Fastest audit</th><th>AI fixes</th><th>Queue</th></tr>
       </thead>
       <tbody>
         {catalog.map(plan => (
-          <tr key={plan.name} aria-current={plan === active ? 'true' : undefined}>
+          <tr key={plan.id} aria-current={plan === active ? 'true' : undefined}>
             <th scope="row">
               <div className="flex items-center gap-2.5">
                 <span className="mark">{plan === active && <Icon name="check" size={15} />}</span>
                 {plan.name}
               </div>
             </th>
+            <td data-label="Monthly price">{price(plan.amount)}</td>
             <td data-label="Websites">{plan.siteLimit ?? 'Unlimited'}</td>
             <td data-label="Fastest audit">{schedules.find(s => s.minutes === plan.minInterval)?.label}</td>
             <td data-label="AI fixes">{plan.ai ? 'Included' : 'No'}</td>
@@ -41,7 +44,7 @@ function PlanTable({ catalog, active }: { catalog: Plan[]; active: Plan }) {
   )
 }
 
-function Finder({ catalog }: { catalog: Plan[] }) {
+function Finder({ catalog }: { catalog: Offer[] }) {
   const [count, setCount] = useState('1')
   const [minutes, setMinutes] = useState<Interval>(1440)
   const [ai, setAi] = useState(false)
@@ -62,7 +65,7 @@ function Finder({ catalog }: { catalog: Plan[] }) {
         <Lake />
         <div className="verdict" aria-live="polite" aria-atomic="true">
           <h2>Recommended plan</h2>
-          <div className="name" key={match?.name}>{match?.name ?? '—'}</div>
+          <div className={'name' + ((match?.name.length ?? 0) > 10 ? ' long-name' : '')} key={match?.name}>{match?.name ?? '—'}</div>
           <p>{match ? `${sites.toLocaleString('en-US')} ${sites === 1 ? 'site' : 'sites'} · ${frequency}` : 'Check your website count'}</p>
         </div>
       </section>
@@ -121,7 +124,8 @@ export function PlanFinder() {
   const catalog = useQuery({
     queryKey: ['plans'],
     queryFn: ({ signal }) => getPlans(signal),
-    staleTime: 300_000,
+    staleTime: 10_000,
+    refetchInterval: 30_000,
     retry: 1,
   })
   return (

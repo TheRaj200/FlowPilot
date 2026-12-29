@@ -7,6 +7,7 @@ import { Header } from '../../components/Header.tsx'
 import { Icon } from '../../components/Icon.tsx'
 import { Websites } from '../websites/Websites.tsx'
 import { Billing } from '../billing/Billing.tsx'
+import { PlanManager } from '../billing/PlanManager.tsx'
 import { api, replaceSession, useSession, ApiError } from './api.ts'
 
 function Overview({ user }: { user: Account }) {
@@ -120,7 +121,7 @@ export function ProtectedArea({ admin = false, billing = false }: { admin?: bool
       {error && <p className="form-error message" role="alert">{error}</p>}
       <main>
         {websiteId ? <AuditPage key={user.id + websiteId} userId={user.id} plan={user.plan} siteId={websiteId} />
-          : admin ? <Members user={user} />
+          : admin ? <><PlanManager user={user} /><Members user={user} /></>
           : billing ? <Billing key={user.id} user={user} />
           : <Overview user={user} />}
       </main>

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { Link } from 'react-router'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import type { Account } from '@flowpilot/shared/accounts'
-import { plans, schedules, supportsSchedule, type Plan, type Interval } from '@flowpilot/shared/plans'
+import { accessPlan, schedules, supportsSchedule, type Plan, type Interval } from '@flowpilot/shared/plans'
 import { website, type WebsiteInfo, type WebsiteInput } from '@flowpilot/shared/websites'
 import { Icon } from '../../components/Icon.tsx'
 import { Lake } from '../../components/Lake.tsx'
@@ -47,7 +47,7 @@ function SiteEditor({ site, plan, saving, cancel, save }: EditorProps) {
             const locked = !supportsSchedule(plan, schedule.minutes)
             return (
               <label key={schedule.minutes} className={locked ? 'locked' : ''}
-                title={locked ? (schedule.minutes === 15 ? 'Business plan' : 'Pro and Business plans') : undefined}>
+                title={locked ? 'Choose a plan with faster audits' : undefined}>
                 <input type="radio" className="sr-only" name="interval" value={schedule.minutes}
                   checked={minutes === schedule.minutes} disabled={locked} onChange={() => setMinutes(schedule.minutes)} />
                 {locked && <Icon name="lock" size={14} />}
@@ -114,7 +114,7 @@ function SiteRow({ site, locked, pending, edit, toggle }: {
 }
 
 export function Websites({ user }: { user: Account }) {
-  const plan = plans.find(item => item.name === user.plan)!
+  const plan = accessPlan(user)
   const client = useQueryClient()
   const queryKey = ['websites', user.id]
   const [editor, setEditor] = useState<WebsiteInfo | 'new' | null>(null)

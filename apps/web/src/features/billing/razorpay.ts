@@ -2,7 +2,9 @@ import { confirmation, type Checkout } from '@flowpilot/shared/billing'
 
 type Razorpay = new (options: {
   key: string
-  subscription_id: string
+  order_id: string
+  amount: number
+  currency: string
   name: string
   description: string
   prefill: { email: string }
@@ -42,11 +44,11 @@ export async function openCheckout(details: Checkout, email: string) {
   return new Promise<ReturnType<typeof confirmation.parse> | 'dismissed' | 'failed'>((resolve, reject) => {
     let failed = false
     const checkout = new Razorpay({
-      key, subscription_id: details.subscriptionId, name: 'FlowPilot',
-      description: details.plan + ' monthly subscription', prefill: { email },
+      key, order_id: details.orderId, amount: details.offer.amount, currency: 'INR', name: 'FlowPilot',
+      description: details.offer.name + ' · One month', prefill: { email },
       handler: value => {
         const result = confirmation.strip().safeParse(value)
-        if (result.success && result.data.razorpay_subscription_id === details.subscriptionId) resolve(result.data)
+        if (result.success && result.data.razorpay_order_id === details.orderId) resolve(result.data)
         else reject(new Error('Could not read the payment confirmation. Refresh the status.'))
       },
       modal: { ondismiss: () => resolve(failed ? 'failed' : 'dismissed') },

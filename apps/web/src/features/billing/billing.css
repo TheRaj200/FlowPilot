@@ -30,6 +30,18 @@
 .tier ul { display:grid; gap:7px; font-size:15px; margin-bottom:22px; }
 .tier li svg { color:var(--pine); width:16px; }
 .tier button { width:100%; margin-top:auto; min-height:46px; }
+.tier h3,.tier button,.bill-dialog h2,.pending-order strong { overflow-wrap:anywhere; }
+.tier button svg { flex:none; }
+.pending-order { display:flex; gap:4px 20px; flex-wrap:wrap; align-items:center; padding:12px 18px; margin-block:12px; border-radius:12px; background:var(--wash); }
+.pending-order strong { margin-right:auto; }
+.renewal-note { font-size:15px; color:var(--muted); margin-top:3px; }
+@media(min-width:741px) {
+  .tiers { row-gap:28px; }
+  .tier:nth-child(3n + 1) { border-left:0; padding-left:0; }
+  .tier:nth-child(3n) { padding-right:0; }
+  .tier:nth-child(n+4) { border-top:1px solid var(--line); padding-top:22px; }
+  .tier .bill-amount { flex-wrap:wrap; }
+}
 .bill-footer { padding-top:10px; border-top:1px solid var(--line); color:var(--muted); font-size:15px; }
 .bill-dialog {
   margin:auto; padding:clamp(24px,4vw,38px); width:min(430px,100% - 36px); color:var(--ink);
@@ -76,4 +88,19 @@
   .bar:has(.bar-actions a + a) .brand img { width:23px; }
   .bar:has(.bar-actions a + a) .bar-actions button { width:26px; }
   .tier ul { font-size:13px; }
+}
+@media(min-width:741px) {
+  .tiers:has(.tier:nth-child(4):last-child) { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .tiers:has(.tier:nth-child(4):last-child) .tier { padding-inline:clamp(24px,3vw,60px); border:0; }
+  .tiers:has(.tier:nth-child(4):last-child) .tier:nth-child(odd) { padding-left:0; }
+  .tiers:has(.tier:nth-child(4):last-child) .tier:nth-child(even) { padding-right:0; border-left:1px solid var(--line); }
+  .tiers:has(.tier:nth-child(4):last-child) .tier:nth-child(n+3) { border-top:1px solid var(--line); padding-top:22px; }
+}
+@media(min-width:1100px) {
+  .tiers:has(.tier:nth-child(4):last-child) { grid-template-columns:repeat(4,minmax(0,1fr)); }
+  .tiers:has(.tier:nth-child(4):last-child) .tier:is(:nth-child(odd),:nth-child(even)) {
+    border-top:0; padding:0 clamp(18px,2.2vw,42px); border-left:1px solid var(--line);
+  }
+  .tiers:has(.tier:nth-child(4):last-child) .tier:first-child { border:0; padding-left:0; }
+  .tiers:has(.tier:nth-child(4):last-child) .tier:last-child { padding-right:0; }
 }

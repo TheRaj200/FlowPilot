@@ -40,6 +40,10 @@ button:not(:disabled):active { transform:scale(.95); }
 .hero h2 { font-size:15px; font-weight:600; }
 .name { font:450 clamp(68px,6.6vw,82px)/1 "Newsreader Variable",Georgia,serif; letter-spacing:-.028em; margin:18px 0 3px -.036em; animation:reveal .44s var(--ease); }
 .hero p { font-size:15px; color:var(--muted); }
+.hero .long-name { max-width:43vw; overflow-wrap:anywhere; font-size:clamp(27px,4vw,56px); }
+.hero .verdict { padding-block:16px; }
+tbody th { overflow-wrap:anywhere; }
+tbody th .mark { flex:none; }
 .lake, .hills { pointer-events:none; position:absolute; inset:0; }
 .lake { z-index:-1; overflow:hidden; animation:rise 1.05s var(--ease); mask-image:linear-gradient(90deg,transparent 16%,#000 43%); }
 .hills { background-size:100% 100%; transition:opacity .64s var(--ease); }

@@ -1,8 +1,9 @@
+import { defaults } from '@flowpilot/shared/billing'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { openCheckout } from './razorpay.ts'
 
-const details = { plan: 'Pro', keyId: 'rzp_test_fixture', subscriptionId: 'sub_test' } as const
-const proof = { razorpay_payment_id: 'pay_test', razorpay_subscription_id: 'sub_test', razorpay_signature: 'a'.repeat(64) }
+const details = { offer: defaults[1], keyId: 'rzp_test_fixture', orderId: 'order_test' } as const
+const proof = { razorpay_payment_id: 'pay_test', razorpay_order_id: 'order_test', razorpay_signature: 'a'.repeat(64) }
 const open = () => openCheckout(details, 'user@example.org')
 type Options = ConstructorParameters<NonNullable<Window['Razorpay']>>[0]
 
@@ -35,6 +36,7 @@ describe('checkout modal', () => {
 
   it('accepts a successful retry in the same modal and drops unrelated fields', async () => {
     install((options, fail) => {
+      expect(options).toMatchObject({ amount: 49900, currency: 'INR', order_id: 'order_test' })
       fail()
       options.handler({ ...proof, internal: 'ignored' })
       options.modal.ondismiss()
@@ -42,8 +44,8 @@ describe('checkout modal', () => {
     await expect(open()).resolves.toEqual(proof)
   })
 
-  it('rejects a proof for another subscription', async () => {
-    install(options => options.handler({ ...proof, razorpay_subscription_id: 'sub_other' }))
+  it('rejects a proof for another order', async () => {
+    install(options => options.handler({ ...proof, razorpay_order_id: 'order_other' }))
     await expect(open()).rejects.toThrow('Could not read')
   })
 
