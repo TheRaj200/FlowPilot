@@ -1,6 +1,6 @@
 # FlowPilot
 
-FlowPilot helps website owners manage their audit schedules. This build includes a plan finder, MongoDB-backed authentication, website management and an admin user list. Checkout, scheduled crawls and AI reports are still in development.
+FlowPilot helps website owners manage their audit schedules. This build includes a plan finder, MongoDB-backed authentication, subscription billing, website management and an admin user list. Scheduled crawls and AI reports are still in development.
 
 ## Run locally
 
@@ -44,7 +44,27 @@ Open [the dashboard](http://127.0.0.1:5173/dashboard) after sign-in. Enter a pub
 2. Pause the schedule and reload the page. The saved website still occupies a plan slot. Use **Edit** to replace its address or change its interval.
 3. Resume to recheck the URL. A failed check leaves the schedule paused. The verification date marks a connectivity check. Background audits and report history are pending.
 
-Free allows one daily website. Pro allows ten sites at hourly or daily intervals. Business allows unlimited websites with a shortest interval of 15 minutes. The plan finder previews these options. Paid checkout is pending.
+Free allows one daily website. Pro allows ten sites at hourly or daily intervals. Business allows unlimited websites with a shortest interval of 15 minutes. The plan finder previews these options.
+
+## Try billing locally
+
+With no Razorpay settings, the local non-production server uses the simulator. Open [Billing](http://127.0.0.1:5173/billing) after signing in. The page identifies the active provider.
+
+1. Choose **Pro**, then **Simulate failure**. The account stays Free. Select **Resume checkout** and **Simulate payment** to activate Pro.
+2. Switch to Business. Check that the dashboard allows a 15-minute interval.
+3. Cancel the subscription to return to Free. The earliest active website keeps a daily schedule. Extra sites stay saved and paused. To swap active sites, pause the current site and resume a different one.
+
+## Use Razorpay Test Mode
+
+Use a separate development database for each provider. Use only test credentials and keep all secrets in the API environment. The two monthly prices are demo choices for this assignment.
+
+1. Enable Subscriptions on the Razorpay test account. Set up monthly INR plans with interval 1. Use ₹499 for Pro and ₹1,299 for Business. The API checks both price and period before checkout or plan change.
+2. In the ignored root `.env`, set `RAZORPAY_KEY_ID` (starts with `rzp_test_`), `RAZORPAY_KEY_SECRET`, `RAZORPAY_PRO_PLAN_ID` and `RAZORPAY_BUSINESS_PLAN_ID`. Use a separate random value for `RAZORPAY_WEBHOOK_SECRET`.
+3. Register a public HTTPS endpoint ending in `/api/v1/webhooks/razorpay` with the same webhook secret, forwarding the raw JSON to Express. Subscribe to the [subscription events](https://razorpay.com/docs/webhooks/subscriptions/) and `payment.failed`. A local loopback address alone cannot receive Razorpay deliveries.
+4. Restart the API and check that the billing page says **Razorpay Test Mode**. Choose a paid plan, select **Open Razorpay** and use the [subscription test instructions](https://razorpay.com/docs/payments/subscriptions/test/). Subscriptions start immediately with twelve monthly cycles. Use **Refresh status** to reconcile a missed callback.
+5. Check successful activation, renewal failure, plan change and cancellation. Some cards restrict [in-place changes](https://razorpay.com/docs/payments/subscriptions/update/). If a switch is rejected, the current plan stays in place. The user can separately confirm cancellation before starting another checkout.
+
+The automated suite uses simulated provider responses and signed webhook fixtures. A real Razorpay test charge and public webhook delivery still require a configured test account.
 
 ## Try the plan finder
 

@@ -26,6 +26,12 @@ The API scopes reads and writes to the authenticated owner and limits writes to 
 
 Verification accepts successful HTML responses, limits redirects to four and uses an eight-second total deadline. The client closes the response after reading headers. No incoming cookies or authorization headers are forwarded. Full page retrieval will require separate body limits and robots rules. Add network-level outbound restrictions before public hosting.
 
-The app checks public reachability. It does not establish domain ownership. Paths and query strings are stored with the address, so users should supply public URLs only. Payment verification and downgrade handling remain pending.
+The app checks public reachability. It does not establish domain ownership. Paths and query strings are stored with the address, so users should supply public URLs only.
 
 The readiness endpoint checks connection state and initial account and website index setup. It does not verify replica health.
+
+## Billing
+
+Razorpay uses Test Mode only. The client receives the public test key ID and an owner-bound subscription ID. API and webhook secrets stay on the server. Checkout and webhook signatures use separate secrets and timing-safe comparisons. The webhook endpoint verifies the unparsed request body following [Razorpay's validation guidance](https://razorpay.com/docs/webhooks/validate-test/). It does not require a browser session. User-initiated billing writes require authentication and the same origin and header checks as other account actions.
+
+The local simulator requires a loopback application origin, a non-production environment and empty Razorpay settings. Partial or live credentials disable checkout. Use separate databases for demo and hosted environments. Simulator grants are persistent local test data. This build has no automated provider migration, periodic billing reconciliation or secret rotation. Test actual dashboard delivery and retries before relying on hosted billing.
