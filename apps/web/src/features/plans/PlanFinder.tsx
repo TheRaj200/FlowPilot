@@ -128,7 +128,7 @@ export function PlanFinder() {
     <div className="window">
       <title>Plan finder · FlowPilot</title>
       <Header title="Plan finder">
-        {user ? <Link to="/dashboard">Dashboard</Link> : <>
+        {user ? <><Link to="/dashboard">Dashboard</Link><Link to="/billing">Billing</Link></> : <>
           <Link to="/login">Sign in</Link>
           <Link className="join" to="/signup">Create account</Link>
         </>}

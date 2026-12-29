@@ -1,0 +1,79 @@
+.billing-body { padding:clamp(22px,3.6vh,48px) var(--gutter) 24px; border-top:1px solid var(--line); }
+.billing-heading, .billing-links, .billing-links > *, .tier h3, .tier h3 span, .tier li, .bill-footer, .bill-dialog-links {
+  display:flex;
+  align-items:center;
+  gap:9px;
+}
+.billing-heading, .bill-footer, .bill-dialog-links { justify-content:space-between; flex-wrap:wrap; }
+.billing-heading h2, .bill-dialog h2 { font:500 clamp(30px,2.5vw,40px)/1.1 "Newsreader Variable",Georgia,serif; letter-spacing:-.035em; }
+.billing-links { gap:22px; color:var(--pine); font-size:15px; font-weight:650; }
+.billing-links a:hover { text-decoration:underline; text-underline-offset:4px; }
+.billing-links a { min-height:44px; }
+.bill-status:not(:empty), .billing-body .form-error { margin-top:12px; }
+.bill-status { color:var(--muted); }
+.tiers {
+  display:grid;
+  grid-template-columns:repeat(3,minmax(0,1fr));
+  padding-block:clamp(20px,3.5vh,40px);
+  border-top:1px solid var(--line);
+  margin-top:15px;
+  animation:reveal .35s var(--ease);
+}
+.tier { display:flex; flex-direction:column; padding-inline:clamp(20px,4vw,84px); }
+.tier + .tier { border-left:1px solid var(--line); }
+.tier:first-child { padding-left:0; }
+.tier:last-child { padding-right:0; }
+.tier h3 { font-size:20px; font-weight:720; gap:14px; letter-spacing:-.035em; flex-wrap:wrap; }
+.tier h3 span { color:var(--pine); font-size:13px; font-weight:650; gap:4px; letter-spacing:-.01em; }
+.bill-amount { display:flex; align-items:baseline; font-weight:650; font-size:clamp(32px,2.7vw,48px); line-height:1.22; margin-block:10px 18px; letter-spacing:-.045em; gap:8px; }
+.bill-amount small { font-weight:500; color:var(--muted); font-size:15px; letter-spacing:-.01em; }
+.tier ul { display:grid; gap:7px; font-size:15px; margin-bottom:22px; }
+.tier li svg { color:var(--pine); width:16px; }
+.tier button { width:100%; margin-top:auto; min-height:46px; }
+.bill-footer { padding-top:10px; border-top:1px solid var(--line); color:var(--muted); font-size:15px; }
+.bill-dialog {
+  margin:auto; padding:clamp(24px,4vw,38px); width:min(430px,100% - 36px); color:var(--ink);
+  background:var(--sheet); border:1px solid var(--line); border-radius:18px;
+  box-shadow:0 20px 90px #071d1850; animation:enter-form .28s var(--ease);
+}
+.bill-dialog::backdrop { background:#041d1975; backdrop-filter:blur(5px); }
+.bill-dialog p:not(.bill-amount) { color:var(--muted); line-height:1.55; }
+.bill-dialog p.mode-caption { font-size:14px; color:var(--pine); font-weight:680; }
+.bill-dialog h2 { margin:10px 0 16px; }
+.bill-dialog .primary { width:100%; margin:24px 0 5px; }
+.bill-dialog-links button { font-size:15px; }
+@media(min-width:981px) {
+  .hero.billing-hero { min-height:clamp(192px,min(21vw,30dvh),420px); }
+}
+@media(max-height:810px) and (min-width:741px) {
+  .billing-body { padding-block:16px; }
+  .tiers { margin-top:10px; padding-block:16px; }
+  .tier .bill-amount { margin-block:6px 10px; }
+  .tier ul { gap:4px; margin-bottom:14px; }
+}
+@media(max-width:740px) {
+  .tiers { grid-template-columns:1fr; gap:0; padding:0; margin-top:10px; }
+  .tier { padding:22px 0; display:grid; grid-template-columns:1fr auto; align-items:center; column-gap:8px; }
+  .tier + .tier { border-left:0; border-top:1px solid var(--line); }
+  .tier .bill-amount { font-size:25px; margin:0; gap:5px; }
+  .bill-amount small { font-size:13px; }
+  .tier h3 { font-size:18px; gap:4px 8px; }
+  .tier ul, .tier button { grid-column:1/-1; }
+  .tier ul { margin:12px 0 0; grid-template-columns:1fr 1fr; font-size:14px; gap:8px; }
+  .tier button { margin-top:16px; }
+  .tier li { gap:6px; }
+  .tier li svg { flex:none; }
+  .billing-links { gap:14px; }
+  .billing-links > * { font-size:14px; }
+  .billing-heading { gap:4px 15px; }
+  .billing-heading h2 { font-size:28px; }
+  .billing-hero .verdict p { max-width:50vw; }
+  .bill-footer { gap:4px 16px; padding-top:14px; }
+}
+@media(max-width:370px) {
+  .bar-actions:has(a + a) { font-size:13px; }
+  .bar:has(.bar-actions a + a) .brand { font-size:17px; gap:4px; }
+  .bar:has(.bar-actions a + a) .brand img { width:23px; }
+  .bar:has(.bar-actions a + a) .bar-actions button { width:26px; }
+  .tier ul { font-size:13px; }
+}

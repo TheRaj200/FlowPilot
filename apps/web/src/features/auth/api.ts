@@ -28,6 +28,16 @@ const messages: Record<string, string> = {
   SITE_CHANGED: 'This website changed elsewhere. Review the latest settings and try again.',
   SITE_NOT_FOUND: 'This website is no longer available.',
   ACCOUNT_CHANGED: 'Your account changed. Review your current plan and try again.',
+  ACCOUNT_BUSY: 'Another update is in progress. Please try again in a moment.',
+  BILLING_CHANGED: 'Subscription details changed. Refresh the status before trying again.',
+  INVALID_BILLING: 'Check the selected plan and try again.',
+  BILLING_UNAVAILABLE: 'Checkout is unavailable. Your saved websites are still accessible.',
+  GATEWAY_UNAVAILABLE: 'Razorpay could not confirm the update. Refresh the status before trying again.',
+  CHANGE_UNAVAILABLE: 'Razorpay could not switch this subscription. You can cancel it and start a new checkout.',
+  BILLING_RATE_LIMIT: 'Too many billing requests. Please wait one minute.',
+  PLAN_MISMATCH: 'The Razorpay plan configuration does not match these monthly prices.',
+  PROVIDER_CHANGED: 'The payment provider has changed. Use a separate test account.',
+  BAD_SIGNATURE: 'Payment could not be verified. Refresh the subscription status.',
 }
 
 export class ApiError extends Error {
@@ -76,5 +86,6 @@ export async function replaceSession(client: QueryClient, user: Account | null) 
   await client.cancelQueries({ queryKey: sessionKey })
   client.removeQueries({ queryKey: ['admin'] })
   client.removeQueries({ queryKey: ['websites'] })
+  client.removeQueries({ queryKey: ['billing'] })
   client.setQueryData(sessionKey, user)
 }

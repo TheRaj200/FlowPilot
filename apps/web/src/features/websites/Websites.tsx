@@ -89,7 +89,7 @@ function SiteRow({ site, locked, pending, edit, toggle }: {
       </div>
       <div className="site-frequency">
         <Icon name="clock" size={17} /> {frequency}
-        {site.paused && <span>Paused</span>}
+        {site.paused && <span>{site.pausedByPlan ? 'Paused by plan' : 'Paused'}</span>}
       </div>
       <div className="site-actions">
         <button type="button" className="text-button" onClick={edit} disabled={locked}>
@@ -133,6 +133,9 @@ export function Websites({ user }: { user: Account }) {
   const count = sites.data?.length ?? 0
   const empty = count === 0
   const full = plan.siteLimit !== null && count >= plan.siteLimit
+  const used = plan.siteLimit === null ? count + ' added' : count > plan.siteLimit
+    ? (sites.data?.filter(site => !site.paused).length ?? 0) + ' of ' + plan.siteLimit + ' active'
+    : count + ' of ' + plan.siteLimit + ' used'
   const editing = editor && editor !== 'new' ? editor : undefined
   const showForm = empty || editor !== null
 
@@ -173,7 +176,7 @@ export function Websites({ user }: { user: Account }) {
           <h2>{plan.name} plan</h2>
           <div className="name">Websites</div>
           <p>
-            {sites.data && <span>{plan.siteLimit === null ? count + ' added' : count + ' of ' + plan.siteLimit + ' used'}</span>}
+            {sites.data && <span>{used}</span>}
             <Link to="/plans">Compare plans</Link>
           </p>
         </div>

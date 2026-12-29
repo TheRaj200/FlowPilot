@@ -5,6 +5,7 @@ import type { Account } from '@flowpilot/shared/accounts'
 import { Header } from '../../components/Header.tsx'
 import { Icon } from '../../components/Icon.tsx'
 import { Websites } from '../websites/Websites.tsx'
+import { Billing } from '../billing/Billing.tsx'
 import { api, replaceSession, useSession, ApiError } from './api.ts'
 
 function Overview({ user }: { user: Account }) {
@@ -76,7 +77,7 @@ function Members({ user }: { user: Account }) {
   )
 }
 
-export function ProtectedArea({ admin = false }: { admin?: boolean }) {
+export function ProtectedArea({ admin = false, billing = false }: { admin?: boolean; billing?: boolean }) {
   const client = useQueryClient()
   const navigate = useNavigate()
   const session = useSession()
@@ -101,19 +102,21 @@ export function ProtectedArea({ admin = false }: { admin?: boolean }) {
     }
   }
 
-  const title = admin ? 'Admin' : 'Dashboard'
+  const title = admin ? 'Admin' : billing ? 'Billing' : 'Dashboard'
   return (
     <div className="window">
       <title>{title + ' · FlowPilot'}</title>
       <Header title={title}>
-        {admin ? <Link to="/dashboard">Dashboard</Link> :
-          user.role === 'admin' && <Link to="/admin">Admin</Link>}
+        {admin || billing ? <Link to="/dashboard">Dashboard</Link> : <>
+          <Link to="/billing">Billing</Link>
+          {user.role === 'admin' && <Link to="/admin">Admin</Link>}
+        </>}
         <button aria-label="Sign out" onClick={signOut} disabled={busy}>
           <Icon name="exit" /><span>{busy ? 'Signing out…' : 'Sign out'}</span>
         </button>
       </Header>
       {error && <p className="form-error message" role="alert">{error}</p>}
-      <main>{admin ? <Members user={user} /> : <Overview user={user} />}</main>
+      <main>{admin ? <Members user={user} /> : billing ? <Billing key={user.id} user={user} /> : <Overview user={user} />}</main>
     </div>
   )
 }

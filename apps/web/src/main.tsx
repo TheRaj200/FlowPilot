@@ -28,6 +28,7 @@ createRoot(document.getElementById('root')!).render(
             <Route path="/reset-password" element={<AuthForm mode="reset" key="reset" />} />
           </Route>
           <Route path="/dashboard" element={<ProtectedArea />} />
+          <Route path="/billing" element={<ProtectedArea billing />} />
           <Route path="/admin" element={<ProtectedArea admin />} />
           <Route path="*" element={<main className="message">Page not found. <a href="/plans">See plans</a></main>} />
         </Routes>
