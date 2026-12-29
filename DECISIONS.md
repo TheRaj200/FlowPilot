@@ -77,7 +77,7 @@ The first constraint under that steady load is crawl concurrency. The two live s
 
 ## Scoring version 1
 
-The sample starts at the origin's homepage. It includes up to five distinct internal link attempts, preferring a submitted path and then eligible homepage links in document order. A denied link, duplicate redirect or non-HTML result can reduce coverage. We parse the returned HTML with Cheerio. JavaScript-rendered content and external assets are outside this sample.
+The sample starts at the origin's homepage. It includes up to five distinct internal link attempts, preferring a submitted path and then eligible homepage links in document order. A denied link, duplicate redirect or non-HTML result can reduce coverage. We decode the HTML with encoding-sniffer and walk the parse5 tree in document order using an explicit stack. This avoids a recursive walk and keeps selector libraries out of the worker. JavaScript-rendered content and external assets are outside this sample.
 
 | Category | Weight | Checks |
 | --- | ---: | --- |
