@@ -34,7 +34,9 @@ Before public hosting, add network-level outbound restrictions, cross-account li
 
 The app checks public reachability. It does not establish domain ownership. Paths and query strings are stored with the address, so users should supply public URLs only.
 
-The readiness endpoint checks connection state and database index initialization. Worker liveness and replica health are separate concerns.
+Each dispatch checks the stored account, plan and website again. The API exposes the retry time, attempt count and sanitized reasons. Lease tokens remain internal. Pausing or disabling prevents subsequent dispatches. A request already in flight may still finish.
+
+The readiness endpoint checks connection state and database index initialization. Worker liveness and replica health are separate concerns. A sleeping host delays scheduler ticks. The next scan coalesces missed intervals once the process returns. Monitor both queue age and the worker process in a hosted deployment.
 
 ## Billing
 

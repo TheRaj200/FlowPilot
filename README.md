@@ -1,6 +1,6 @@
 # FlowPilot
 
-FlowPilot checks public websites and shows owners what the crawler measured on each page. It includes account management, subscriptions, an admin user list, background audits and saved reports. Automatic repeat scheduling and AI suggestions are still in development.
+FlowPilot checks public websites on a schedule and shows owners what the crawler measured on each page. It includes account management, subscriptions, an admin user list, recurring background audits and saved reports. AI suggestions are still in development.
 
 ## Run locally
 
@@ -49,11 +49,19 @@ Free allows one daily website. Pro allows ten sites at hourly or daily intervals
 ## Read an audit
 
 1. Adding a site queues its first audit. The worker runs separately from Express and starts with `npm run dev`. You can close the browser. If a run stays queued, check the worker terminal and its database connection.
-2. Open **Report** on the dashboard. The page refreshes while a run is queued or running. Choose a date in **Run history** to see a previous result. Older entries load ten at a time.
+2. Open **Report** on the dashboard. The page automatically picks up scheduled runs. Choose a date in **Run history** to see a previous result. Older entries load ten at a time.
 3. Use **Findings** for evidence and affected URLs, **Pages** for the HTML measurements and **Crawl checks** for robots rules, sitemap and internal link results. The optional PageSpeed preview contains clearly marked sample data. It never contributes to an audit.
-4. A blocked or unreachable homepage produces a failure reason without a score. **Run audit** becomes available when an active site is due. Use it for subsequent runs in this build and for sites saved before the worker was installed.
+4. The worker retries temporary failures after 30 seconds and then two minutes. A server may ask for a longer delay. The dashboard shows the next retry time. Expand a recovered report's attempt history to see what happened. A blocked homepage produces a failure reason without a score.
 
 See [how the score works](DECISIONS.md#scoring-version-1) and [two live audit examples](DECISIONS.md#live-audit-checks).
+
+## Check automatic scheduling
+
+Choose **Business** in the local billing simulator, add a permitted website with **Every 15 min** and wait for the first report. Note the next audit time and close the browser. Keep MongoDB and the worker running. Sign in after the next scheduled time and open **Report**. A new entry should appear in **Run history** once the worker picks it up. Times are shown in the browser's local time zone.
+
+The scheduler checks due sites every five seconds and processes Business jobs first. Pausing prevents future requests from starting. A crawl already in progress can finish. There is no need to click **Run audit**. The button can request a due run if the scheduler hasn't picked it up yet. It cannot bypass the next audit time or a retry delay.
+
+To test the queue without visiting external sites, run `npm test -- apps/worker`. To measure scheduling with 10,000 local fixtures, run `node scripts/measure-queue.ts`. Both commands use a separate temporary MongoDB database.
 
 ## Try billing locally
 
@@ -94,7 +102,7 @@ To try the compiled client locally, keep MongoDB running, stop the dev servers a
 | --- | --- |
 | [apps/web](apps/web) | React, Vite, Tailwind and TanStack Query |
 | [apps/api](apps/api) | Express routes, session management, account permissions and database readiness |
-| [apps/worker](apps/worker) | Run claims, page sampling, HTML analysis and scoring |
+| [apps/worker](apps/worker) | Scheduling, priority, retries, page sampling, HTML analysis and scoring |
 | [packages/shared](packages/shared) | Validation, plan rules and report format |
 | [packages/database](packages/database) | Mongoose models, indexes and audit queue |
 | [packages/network](packages/network) | Public URL validation, verification and limited downloads |

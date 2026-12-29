@@ -12,7 +12,7 @@ The plan finder is an interactive form. Its input changes frequently, and the br
 
 A plan's minimum interval is the shortest allowed gap between audits. A Business customer may still choose a daily schedule. A null site limit represents unlimited sites in JSON. The API uses the stored plan for website operations. Plan finder recommendations have no effect on access.
 
-The first audit is due on creation. An owner may request a subsequent run once the site is due. The worker reserves a full interval from its start time before contacting the site. A failed network attempt also consumes that interval. This limits repeat traffic but a slow start can shift future runs. Automatic selection of due sites, Business priority and backoff for transient failures are pending.
+The first audit is due on creation. Before making a request the worker reserves a full interval from the attempt's actual start. A Business site delayed from 10:00 to 10:34 can run once at 10:34 and next at 10:49. This coalesces missed slots after downtime and preserves the minimum gap. A late start can shift future runs. An interval change or plan downgrade recalculates the next due time from the last start. A retry belongs to its existing run and moves the next scheduled start forward.
 
 ## Runtime
 
@@ -40,15 +40,40 @@ A saved URL belongs to one account. The URL parser normalizes the hostname, defa
 
 Each create takes the next numbered slot for its owner. A short MongoDB lease serializes website writes and subscription changes per account. A conflicting write returns a retryable error. Two unique indexes prevent duplicate slots and duplicate URLs for one owner. Paused sites count toward the limit for new entries. Editing replaces a URL in place. Deletion is outside this build, so slot numbers remain contiguous.
 
-Edits and toggles compare the submitted version with the stored version and increment it atomically. A stale tab gets a conflict and reloads the latest settings. Each query includes the authenticated owner. URL changes and resumes repeat live verification. A failed check leaves the saved row unchanged. Edits and toggles preserve the next due time.
+Edits and toggles compare the submitted version with the stored version and increment it atomically. A stale tab gets a conflict and reloads the latest settings. Each query includes the authenticated owner. URL changes and resumes repeat live verification. A failed check leaves the saved row unchanged. Replacing a URL or toggling a pause preserves the next due time. A retry for an earlier address cannot silently switch to the replacement site.
 
 ## Background audits and run history
 
-Keeping the queue in MongoDB avoids a second service for a small deployment. Each site and scheduled UTC instant has a unique compound key. The API upserts the first job after saving the site. These are separate writes on standalone MongoDB. If the process stops between them, the site stays due and **Run audit** can enqueue it.
+Keeping the queue in MongoDB avoids a separate broker for this deployment. The API saves a site and then upserts its first job. If a process stops between those writes, the scheduler finds the due site. A unique compound key covers the website and scheduled UTC instant. A partial unique index allows only one queued or running job per website, including jobs waiting to retry.
+
+Two polling loops share the worker process. Every five seconds the scheduler looks for up to 100 eligible, unpaused sites without active runs. It checks the current owner plan and excludes disabled accounts. The consumer polls every two seconds when idle and looks for another job immediately after finishing. It checks plan priority at dispatch so a queued plan change takes effect. Business runs come first, then the oldest scheduled time within each class. Running work is never preempted. Strict priority can delay standard jobs under sustained Business traffic.
 
 A worker atomically claims one queued run or a running entry whose three-minute lease expired. It checks the owner, pause state and current plan before starting. A replacement worker receives a new token on the same record. The final update must match that token, so even a very late result cannot replace the new worker's report. A crash may repeat HTTP reads. The unique key and guarded write keep a single final result for each slot.
 
+Temporary network errors, timeouts, a temporarily unreachable robots policy and HTTP 408, 429, 500, 502, 503 or 504 on the homepage can trigger two retries. The worker stores the reason and retry time in MongoDB and releases the lease. Delays are 30 seconds and 120 seconds. A longer valid Retry-After can extend the wait up to ten minutes. Beyond that budget the run fails and the regular schedule applies. A denial such as robots.txt disallow or HTTP 403 ends the run immediately. A single failed internal link remains part of the report.
+
 The worker validates the report before storing the JSON with the run. A failed homepage leaves a reason and no score. Individual link errors remain visible in a partial report. The history API checks both site and owner, returns ten summaries at a time, and loads details for the selected run. A cursor allows older records to load even when a new result arrives.
+
+## Scheduler verification
+
+On 29 December 2026 I ran the standalone worker against a temporary MongoDB database with one Business website, `https://www.apple.com/`. There was no browser, API request or manual trigger. The first request timed out. The worker kept the run ID and retried after a 30-second delay. The table shows UTC times, with one row per saved report.
+
+| Run ID | Due | Successful attempt started | Finished | Attempts | HTML pages | Score |
+| --- | --- | --- | --- | ---: | ---: | ---: |
+| `6b33a85c5def659a12c275c4` | 12:32:26.818 | 12:33:15.889 | 12:33:45.533 | 2 | 5 | 83 |
+| `6b33ac145def659a12c275c5` | 12:48:15.900 | 12:48:22.440 | 12:49:09.173 | 1 | 3 | 83 |
+
+The successful starts were 906.551 seconds apart. The database contained exactly two completed runs. The samples covered different numbers of pages, so an identical score does not imply identical coverage. The local test started before the queue query optimization below. Automated tests cover the optimized query, including Business precedence across a batch of 102 sites. A hosted interval check is still pending.
+
+In a separate offline recovery test I stopped a child worker after it reserved run `6b33a8d6a944e147d8209906` at 12:34:33.312 UTC. Its replacement waited until the three-minute lease expired, reclaimed the same ID at 12:37:33.314 and finished at 12:37:33.409. The test used fixture HTML and real MongoDB timing. It recorded one final report across both attempts. The temporary databases were removed after verification.
+
+## Scheduling at 10,000 users
+
+Assume one hourly site per user, evenly spread. That gives 10,000 / 3,600 ≈ 2.78 runs per second. Six HTML pages per run means up to 16.7 page downloads per second, plus robots, sitemaps, redirects and retries.
+
+On a local Windows run of `node scripts/measure-queue.ts`, 10,000 synthetic schedules produced 14 jobs for the first five seconds. Enqueue took 54 ms and claiming one job took 11 ms. Simulating an hour of downtime took 431 ms to enqueue the next 100 jobs. An earlier query took 4,403 ms for that batch. Sorting before checking active runs lets the lookup stop once the batch is full. These are single local samples of database work. The benchmark makes no HTTP requests.
+
+The first constraint under that steady load is crawl concurrency. The two live samples below took roughly four and nine seconds each. At those durations, 2.78 runs per second would occupy roughly 11 to 27 simultaneous crawl slots before allowing for slower sites or retries. Each current worker runs one crawl at a time. I would first measure queue age and crawl duration, then add bounded consumers, per-host throttling and reserved standard capacity. At larger backlogs, index materialized priority and reconcile it on plan changes to avoid joining every ready job to the owner collection. At 240,000 hourly-plan reports per day, define a retention window and archival policy before scaling storage.
 
 ## Scoring version 1
 
