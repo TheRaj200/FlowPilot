@@ -11,6 +11,23 @@ const messages: Record<string, string> = {
   ACCOUNTS_UNAVAILABLE: 'Accounts are temporarily unavailable. Please try again.',
   SESSION_EXPIRED: 'Your session has expired. Sign in again.',
   FORBIDDEN: 'You do not have access to this action.',
+  INVALID_SITE: 'Check the website address and audit interval.',
+  INVALID_URL: 'Enter a public domain or an HTTP or HTTPS address.',
+  PUBLIC_SITE_REQUIRED: 'Use a public domain. Local addresses and private networks are unavailable.',
+  DOMAIN_NOT_FOUND: 'Domain not found. Check the spelling and try again.',
+  DNS_UNAVAILABLE: 'We could not look up this domain. Please try again.',
+  REDIRECT_ERROR: 'Too many redirects. Enter the final page address.',
+  SITE_TIMEOUT: 'The website took too long to respond. Try again.',
+  SITE_UNREACHABLE: 'This page did not respond successfully. Check the address and try again.',
+  SITE_BLOCKED: 'This page blocks access. Choose a publicly accessible page.',
+  HTML_REQUIRED: 'Choose a web page instead of a file or API address.',
+  DUPLICATE_SITE: 'This website is already in your list.',
+  INTERVAL_NOT_ALLOWED: 'Choose an interval included in your plan.',
+  SITE_LIMIT: 'Your plan is full. Edit a saved website or compare plans.',
+  WEBSITE_RATE_LIMIT: 'Too many updates. Please wait a minute and try again.',
+  SITE_CHANGED: 'This website changed elsewhere. Review the latest settings and try again.',
+  SITE_NOT_FOUND: 'This website is no longer available.',
+  ACCOUNT_CHANGED: 'Your account changed. Review your current plan and try again.',
 }
 
 export class ApiError extends Error {
@@ -21,9 +38,9 @@ export class ApiError extends Error {
   }
 }
 
-export async function api(path: string, body?: object) {
+export async function api(path: string, body?: object, method: 'POST' | 'PATCH' = 'POST') {
   const response = await fetch('/api/v1/' + path, body ? {
-    method: 'POST', headers: { 'Content-Type': 'application/json', 'X-FlowPilot': 'web' },
+    method, headers: { 'Content-Type': 'application/json', 'X-FlowPilot': 'web' },
     body: JSON.stringify(body),
   } : {}).catch(() => { throw new Error('Cannot connect. Check your network and try again.') })
   const json = response.headers.get('content-type')?.includes('application/json') ? await response.json() : null
@@ -58,5 +75,6 @@ export function useSession() {
 export async function replaceSession(client: QueryClient, user: Account | null) {
   await client.cancelQueries({ queryKey: sessionKey })
   client.removeQueries({ queryKey: ['admin'] })
+  client.removeQueries({ queryKey: ['websites'] })
   client.setQueryData(sessionKey, user)
 }

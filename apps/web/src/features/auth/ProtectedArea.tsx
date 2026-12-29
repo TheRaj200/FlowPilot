@@ -1,35 +1,24 @@
 import { useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, Navigate, useNavigate } from 'react-router'
-import { plans, schedules } from '@flowpilot/shared/plans'
 import type { Account } from '@flowpilot/shared/accounts'
 import { Header } from '../../components/Header.tsx'
 import { Icon } from '../../components/Icon.tsx'
-import { Lake } from '../../components/Lake.tsx'
+import { Websites } from '../websites/Websites.tsx'
 import { api, replaceSession, useSession, ApiError } from './api.ts'
 
 function Overview({ user }: { user: Account }) {
-  const plan = plans.find(item => item.name === user.plan)!
-  const frequency = schedules.find(schedule => schedule.minutes === plan.minInterval)?.label
   return (
     <>
-      <section className="hero">
-        <Lake />
-        <div className="verdict">
-          <h2>Current plan</h2>
-          <div className="name">{plan.name}</div>
-          <p>{plan.siteLimit ?? 'Unlimited'} {plan.siteLimit === 1 ? 'site' : 'sites'} · {frequency}</p>
-        </div>
-      </section>
-      <section className="profile">
-        <h2>Account</h2>
+      <Websites key={user.id} user={user} />
+      <details className="profile account-panel">
+        <summary>Account <span>{user.email}</span><Icon name="chevron" /></summary>
         <dl>
-          <div><dt>Email address</dt><dd>{user.email}</dd></div>
+          <div><dt>Current plan</dt><dd>{user.plan}</dd></div>
           <div><dt>Role</dt><dd>{user.role === 'admin' ? 'Administrator' : 'User'}</dd></div>
           <div><dt>Password</dt><dd><Link to="/forgot-password">Reset password <Icon name="arrow" /></Link></dd></div>
         </dl>
-        <Link className="compare-link" to="/plans">Compare plans <Icon name="arrow" /></Link>
-      </section>
+      </details>
     </>
   )
 }

@@ -91,7 +91,6 @@
 .profile dt { color:var(--muted); margin-bottom:6px; font-size:14px; }
 .profile dd, .members strong { overflow-wrap:anywhere; font-weight:650; }
 .profile a { width:fit-content; }
-.compare-link { margin-top:32px; padding:10px 17px; border:1px solid var(--line); border-radius:10px; }
 .members { border-top:none; }
 .members ul { margin-top:24px; }
 .members li, .confirmation { display:flex; flex-wrap:wrap; gap:8px 24px; align-items:center; justify-content:space-between; }
