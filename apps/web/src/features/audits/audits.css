@@ -13,6 +13,11 @@
   border:1px solid var(--line); font-size:14px; height:43px; color:var(--ink); max-width:100%;
 }
 .run-action { font-size:14px; color:var(--muted); }
+.attempts { padding:4px var(--gutter); font-size:14px; color:var(--muted); border-bottom:1px solid var(--line); }
+.attempts summary { display:flex; align-items:center; gap:8px; cursor:pointer; min-height:40px; }
+.attempts summary svg { transition:transform .2s var(--ease); }
+.attempts[open] summary svg { transform:rotate(180deg); }
+.attempts p { margin-bottom:10px; animation:reveal .3s var(--ease); }
 .run-action .primary { margin:0; padding-inline:18px; min-height:44px; font-size:15px; }
 .audit-metrics {
   display:grid; grid-template-columns:repeat(4,minmax(0,1fr));

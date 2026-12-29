@@ -4,6 +4,7 @@ import { history, runDetail, type Report, type RunSummary, type Sample } from '@
 import { api, ApiError, getSession, sessionKey } from '../auth/api.ts'
 import { Icon } from '../../components/Icon.tsx'
 import { Lake } from '../../components/Lake.tsx'
+import { refreshAfter, timeLabel } from './timing.ts'
 import './audits.css'
 
 const date = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })
@@ -136,7 +137,13 @@ export function AuditPage({ userId, siteId }: { userId: string; siteId: string }
     initialPageParam: '',
     queryFn: async ({ pageParam }) => history.parse((await send(pageParam ? '?before=' + pageParam : '')).data),
     getNextPageParam: page => page.hasMore ? page.runs.at(-1)?.id : undefined,
-    refetchInterval: query => working(query.state.data?.pages[0].runs[0]) ? 2000 : false,
+    refetchInterval: query => {
+      const first = query.state.data?.pages[0]
+      if (!first) return false
+      const active = first.runs[0]
+      if (first.paused && !working(active)) return false
+      return refreshAfter(first.nextRunAt, working(active), active?.retryAt)
+    },
     retry: 1,
   })
   const site = list.data?.pages[0]
@@ -174,7 +181,7 @@ export function AuditPage({ userId, siteId }: { userId: string; siteId: string }
   if (list.isError && !site) return <ErrorMessage error={list.error} retry={() => list.refetch()} />
   if (!site) return <p className="message" role="status">Loading audits…</p>
   const data = detail.data?.report
-  const label = !run ? 'No audits' : run.status === 'queued' ? 'Queued' :
+  const label = !run ? 'No audits' : run.retryAt ? 'Waiting' : run.status === 'queued' ? 'Queued' :
     run.status === 'running' ? 'Checking…' : run.status === 'failed' ? 'Failed' : run.score
   return (
     <>
@@ -193,15 +200,18 @@ export function AuditPage({ userId, siteId }: { userId: string; siteId: string }
           <label htmlFor="history"><Icon name="clock" /> Run history</label>
           <select id="history" value={run.id} onChange={event => setSelected(event.target.value)}>
             {rows.map(item => <option key={item.id} value={item.id}>
-              {when(item.createdAt)} · {item.score !== null ? item.score + '/100' : item.status}
+              {when(item.createdAt)} · {item.score !== null ? item.score + '/100' : item.retryAt ? 'retry pending' : item.status}
             </option>)}
           </select>
           {list.hasNextPage && <button className="text-button" disabled={list.isFetchingNextPage}
             onClick={() => list.fetchNextPage()}>Load older runs</button>}
         </div>}
         <div className="run-action">
-          {site.paused ? 'Schedule paused' : working(latest) ? <><span className="site-progress" /> Audit in progress</> :
-            due > now ? 'Next audit available ' + when(site.nextRunAt) :
+          {site.paused ? 'Schedule paused' : latest?.retryAt ?
+            <><Icon name="clock" size={16} /><time dateTime={latest.retryAt}>Retry at {timeLabel(latest.retryAt)}</time></> :
+            working(latest) ? <><span className="site-progress" /> {latest.status === 'queued' ? 'Audit queued' :
+              latest.attempts > 1 ? 'Attempt ' + latest.attempts + ' in progress' : 'Audit in progress'}</> :
+            due > now ? <time dateTime={site.nextRunAt}>Next audit {when(site.nextRunAt)}</time> :
               <button className="primary" onClick={request} disabled={busy}>
                 {busy ? 'Queuing…' : 'Run audit'}<Icon name="arrow" />
               </button>}
@@ -213,6 +223,15 @@ export function AuditPage({ userId, siteId }: { userId: string; siteId: string }
       {error && <p className="audit-note form-error" role="alert">{error}</p>}
       {list.isError && <ErrorMessage error={list.error} retry={() => list.refetch()} />}
       {run?.status === 'failed' && <p className="audit-note" role="alert">{run.error}</p>}
+      {run?.retryAt && <p className="audit-note" role="status">{run.error} {site.paused
+        ? 'Retries are paused.' : 'The next attempt is automatic.'}</p>}
+      {run && run.attempts > 1 && !working(run) && (run.retries.length ?
+        <details className="attempts">
+          <summary>{run.status === 'completed' ? 'Completed' : 'Failed'} after {run.attempts} attempts <Icon name="chevron" size={16} /></summary>
+          {run.retries.map(item => <p key={item.at}>
+            <time dateTime={item.at}>{timeLabel(item.at)}</time> · {item.reason} Retry scheduled for {timeLabel(item.retryAt)}.
+          </p>)}
+        </details> : <p className="audit-note">{run.attempts} attempts</p>)}
       {run?.status === 'completed' && detail.isPending && <p className="audit-note" role="status">Loading report…</p>}
       {detail.isError && <ErrorMessage error={detail.error} retry={() => detail.refetch()} />}
       {data && <Results report={data} key={run.id} />}

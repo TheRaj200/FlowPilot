@@ -7,6 +7,7 @@ import { website, type WebsiteInfo, type WebsiteInput } from '@flowpilot/shared/
 import { Icon } from '../../components/Icon.tsx'
 import { Lake } from '../../components/Lake.tsx'
 import { api, ApiError, getSession, sessionKey } from '../auth/api.ts'
+import { dueLabel, refreshAfter, timeLabel } from '../audits/timing.ts'
 import './websites.css'
 
 type EditorProps = {
@@ -89,7 +90,12 @@ function SiteRow({ site, locked, pending, edit, toggle }: {
       </div>
       <div className="site-frequency">
         <Icon name="clock" size={17} /> {frequency}
-        {site.paused && <span>{site.pausedByPlan ? 'Paused by plan' : 'Paused'}</span>}
+        {site.paused ? <span>{site.pausedByPlan ? 'Paused by plan' : 'Paused'}</span> :
+          <small>
+            {site.retryAt ? <time dateTime={site.retryAt}>Retry at {timeLabel(site.retryAt)}</time> :
+              site.active ? <span className="active-run">{site.active === 'running' ? 'Checking…' : 'Queued'}</span> :
+                <time dateTime={site.nextRunAt}>Next {dueLabel(site.nextRunAt)}</time>}
+          </small>}
       </div>
       <div className="site-actions">
         <Link className="report-link" to={'/websites/' + site.id}>Report <Icon name="arrow" size={16} /></Link>
@@ -130,6 +136,13 @@ export function Websites({ user }: { user: Account }) {
     queryFn: async () => website.array().parse((await send('websites')).data),
     retry: false,
     refetchOnWindowFocus: !editor && !pending,
+    refetchInterval: query => {
+      if (editor || pending) return false
+      const active = query.state.data?.filter(site => !site.paused)
+      if (!active?.length) return false
+      return active.reduce((soonest, site) =>
+        Math.min(soonest, refreshAfter(site.nextRunAt, Boolean(site.active), site.retryAt)), 60_000)
+    },
   })
   const count = sites.data?.length ?? 0
   const empty = count === 0
