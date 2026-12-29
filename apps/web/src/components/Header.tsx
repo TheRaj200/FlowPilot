@@ -96,7 +96,11 @@ export function Header({ title }: { title?: string }) {
         </summary>
         <div className="profile-popover">
           <strong>{user.email}</strong>
-          <p>{user.plan} plan · {user.role === 'admin' ? 'Administrator' : 'Member'}</p>
+          <p>{user.plan} plan · {user.role === 'admin' ? 'Administrator' : 'Member'}
+            {user.planEndsAt && <time dateTime={user.planEndsAt}>
+              Access until {new Date(user.planEndsAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}
+            </time>}
+          </p>
           <Link to="/billing" onClick={() => account.current?.removeAttribute('open')}>Manage plan <Icon name="arrow" size={16}/></Link>
           <Link to="/forgot-password">Reset password <Icon name="lock" size={16}/></Link>
           <button onClick={signOut} disabled={busy}>{busy ? 'Signing out…' : 'Sign out'} <Icon name="exit" size={18}/></button>

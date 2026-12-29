@@ -8,7 +8,7 @@ import type { Account } from '@flowpilot/shared/accounts'
 export const accessSeconds = 10 * 60
 const sessionSeconds = 7 * 24 * 60 * 60
 const issuer = 'flowpilot'
-type Principal = Account & { authVersion: number; membership?: { offer: Plan } | null }
+type Principal = Account & { authVersion: number; membership?: { offer: Plan; endsAt: Date } | null }
 
 export function digest(token: string) {
   return createHash('sha256').update(token).digest('hex')
@@ -16,7 +16,9 @@ export function digest(token: string) {
 
 export function publicAccount(user: Principal): Account {
   const { id, email, role, plan } = user
-  return { id, email, role, plan, ...(user.membership && { entitlements: planSchema.parse(user.membership.offer) }) }
+  return { id, email, role, plan, ...(user.membership && {
+    entitlements: planSchema.parse(user.membership.offer), planEndsAt: user.membership.endsAt.toISOString(),
+  }) }
 }
 
 export function createSessions(key: Uint8Array, local = false) {

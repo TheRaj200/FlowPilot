@@ -16,6 +16,8 @@ export const website = createWebsite.extend({
   pausedByPlan: z.boolean(),
   verifiedAt: z.iso.datetime(),
   nextRunAt: z.iso.datetime(),
+  lastRunAt: z.iso.datetime().optional(),
+  score: z.number().int().min(0).max(100).nullable().optional(),
   active: z.enum(['queued', 'running']).nullable(),
   retryAt: z.iso.datetime().nullable(),
   version,

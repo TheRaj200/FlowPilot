@@ -3,6 +3,7 @@ import { MongoMemoryServer } from 'mongodb-memory-server-core'
 import { beforeAll, afterAll, beforeEach, describe, it, expect, vi } from 'vitest'
 import request from 'supertest'
 import { User, Session } from '@flowpilot/database/accounts'
+import { AuditRun } from '@flowpilot/database/audits'
 import { Website } from '@flowpilot/database/websites'
 import { connectDatabase, disconnectDatabase } from '@flowpilot/database/connection'
 import { WebsiteError, verifyWebsite } from '@flowpilot/network/website'
@@ -29,7 +30,7 @@ beforeAll(async () => {
 }, 180_000)
 
 beforeEach(async () => {
-  await Promise.all([Website.deleteMany({}), User.deleteMany({}), Session.deleteMany({})])
+  await Promise.all([AuditRun.deleteMany({}), Website.deleteMany({}), User.deleteMany({}), Session.deleteMany({})])
   vi.mocked(verifyWebsite).mockReset().mockResolvedValue(undefined)
   app = createApp(undefined, { origin, secret: randomBytes(32).toString('hex') })
   owner = request.agent(app)
@@ -53,6 +54,29 @@ const edit = (id: string, data: object) => owner.patch(path + '/' + id).set(head
 const list = async () => (await owner.get(path).expect(200)).body.data
 
 describe('website management on standalone MongoDB', () => {
+  it('keeps the previous score during a new run and hides it after a URL change', async () => {
+    const { body: { data } } = await add(apple).expect(201)
+    const first = await AuditRun.findOne({ websiteId: data.id }).orFail()
+    const finishedAt = new Date()
+    await AuditRun.updateOne({ _id: first.id }, { status: 'completed', score: 0, finishedAt })
+    await AuditRun.create({ ownerId: first.ownerId, websiteId: first.websiteId, url: first.url,
+      scheduledFor: new Date(first.scheduledFor.getTime() + 86400000), status: 'queued' })
+    expect(await list()).toMatchObject([{ active: 'queued', score: 0, lastRunAt: finishedAt.toISOString() }])
+    expect(await stranger.get(path).then(response => response.body.data)).toEqual([])
+    await edit(data.id, { ...microsoft, version: 0 }).expect(200)
+    expect((await list())[0]).not.toHaveProperty('score')
+  })
+
+  it('shows failures without implying a zero score and keeps the summary scoped to the owner', async () => {
+    const { body: { data } } = await add(apple).expect(201)
+    const finishedAt = new Date()
+    await AuditRun.updateOne({ websiteId: data.id }, { status: 'failed', finishedAt })
+    const other = await User.findOne({ email: 'other@example.org' }).orFail()
+    await AuditRun.create({ ownerId: other.id, websiteId: data.id, url: data.url,
+      status: 'completed', score: 95, finishedAt, scheduledFor: new Date(1234) })
+    expect(await list()).toMatchObject([{ score: null, lastRunAt: finishedAt.toISOString() }])
+  })
+
   it('measures a changed interval from the previous start, even after a pause and resume', async () => {
     await setPlan('Business')
     const { body: { data } } = await add({ ...apple, intervalMinutes: 15 }).expect(201)

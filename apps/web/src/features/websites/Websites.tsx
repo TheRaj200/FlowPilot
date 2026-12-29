@@ -105,6 +105,27 @@ function SiteEditor({ site, owner, draft, count, plan, saving, cancel, save }: E
   )
 }
 
+function LastAudit({ site }: { site: WebsiteInfo }) {
+  if (!site.lastRunAt) return <div className="last-audit">
+    <Icon name="clock" size={18} />{site.active ? 'First audit' : 'No results yet'}
+  </div>
+  return <div className="last-audit">
+    {site.score != null && <span className="score-ring" aria-hidden="true">
+      <svg viewBox="0 0 44 44" fill="none" strokeWidth="3">
+        <circle cx="22" cy="22" r="19" stroke="var(--line)" />
+        <circle cx="22" cy="22" r="19" pathLength="100" stroke="currentColor"
+          strokeDasharray={site.score + ' 100'} strokeLinecap={site.score ? 'round' : 'butt'} />
+      </svg>
+      {site.score}
+    </span>}
+    <div>
+      {site.score != null ? <strong>Last score<span className="sr-only"> {site.score} of 100</span></strong>
+        : <strong className="form-error">Audit failed</strong>}
+      <time dateTime={site.lastRunAt}>{dueLabel(site.lastRunAt)}</time>
+    </div>
+  </div>
+}
+
 function SiteRow({ site, locked, pending, edit, toggle }: {
   site: WebsiteInfo; locked: boolean; pending: boolean; edit: () => void; toggle: () => void
 }) {
@@ -127,6 +148,7 @@ function SiteRow({ site, locked, pending, edit, toggle }: {
           </time></p>
         </div>
       </div>
+      <LastAudit site={site} />
       <div className="site-frequency">
         <Icon name="clock" size={17} /> {frequency}
         {paused ? <span title={site.pausedByPlan ? 'Check your website limit and edit the interval before resuming.' : undefined}>
@@ -225,7 +247,7 @@ export function Websites({ user }: { user: Account }) {
         : await send('websites', input)
       const saved = website.parse(result.data)
       client.setQueryData<WebsiteInfo[]>(queryKey, (old = []) =>
-        site ? old.map(row => row.id === site.id ? saved : row) : [...old, saved])
+        site ? old.map(row => row.id !== site.id ? row : row.url === saved.url ? { ...row, ...saved } : saved) : [...old, saved])
       setEditor(null)
       clearDraft()
       if (!site) setAdded(saved.id)
@@ -280,7 +302,8 @@ export function Websites({ user }: { user: Account }) {
             {pending === 'form' ? 'Saving website' : pending ? 'Updating schedule' : ''}
           </span>
           {added && <div className="saved-site" role="status">
-            <Icon name="check" /><span>Website added. Your first audit is on its way.</span>
+            <Icon name="check" /><span>Website added. {sites.data.find(row => row.id === added)?.active
+              ? 'Your first audit is on its way.' : 'Your first audit has finished.'}</span>
             <Link to={'/websites/' + added}>Open live report <Icon name="arrow" size={16} /></Link>
           </div>}
           {notice && <p className="field-hint" role="status">{notice}</p>}

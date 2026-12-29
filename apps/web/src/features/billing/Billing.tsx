@@ -109,7 +109,7 @@ export function Billing({ user }: { user: Account }) {
     if (client.getQueryData<Account>(sessionKey)?.id !== user.id) return
     void client.cancelQueries({ queryKey: sessionKey })
     client.setQueryData<Account | null>(sessionKey, old => old?.id === user.id
-      ? { ...old, plan: data.plan, entitlements: current?.offer } : old)
+      ? { ...old, plan: data.plan, entitlements: current?.offer, planEndsAt: current?.endsAt } : old)
     client.removeQueries({ queryKey: ['audits', user.id] })
     client.removeQueries({ queryKey: ['websites', user.id] })
     void client.invalidateQueries({ queryKey: ['admin', user.id] })

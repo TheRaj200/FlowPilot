@@ -1,5 +1,5 @@
 import { Website } from '@flowpilot/database/websites'
-import { AuditRun, queueAudit } from '@flowpilot/database/audits'
+import { AuditRun, publicAddress, queueAudit } from '@flowpilot/database/audits'
 import { withAccountWrite } from '../account-write.ts'
 import { verifyWebsite, websiteUrl } from '@flowpilot/network/website'
 import { accessPlan, supportsSchedule } from '@flowpilot/shared/plans'
@@ -42,13 +42,30 @@ function view(site: InstanceType<typeof Website>, run?: Run | null) {
   }
 }
 
+type RecentRun = Run & Pick<InstanceType<typeof AuditRun>, 'finishedAt' | 'url' | 'score'>
+
 export async function listSites(actor: Account) {
-  const [sites, active] = await Promise.all([
-    Website.find({ ownerId: actor.id }).sort({ slot: 1 }),
-    AuditRun.find({ ownerId: actor.id, ...activeFilter }).select('websiteId status retryAt').lean(),
+  // Mongo doesn't cast aggregate filters. Use the schema to cast the authenticated owner.
+  const { ownerId } = Website.castObject({ ownerId: actor.id })
+  // One open run at most per site, so two records include the last finished run even while checking.
+  const rows = await Website.aggregate<{ recent: RecentRun[] }>([
+    { $match: { ownerId } }, { $sort: { slot: 1 } },
+    { $lookup: {
+      from: AuditRun.collection.name, localField: '_id', foreignField: 'websiteId', as: 'recent',
+      pipeline: [
+        { $match: { ownerId } }, { $sort: { _id: -1 } }, { $limit: 2 },
+        { $project: { status: 1, retryAt: 1, finishedAt: 1, url: 1, score: 1 } },
+      ],
+    } },
   ])
-  const runs = new Map(active.map(run => [String(run.websiteId), run]))
-  return sites.map(site => view(site, runs.get(site.id)))
+  return rows.map(({ recent, ...record }) => {
+    const site = Website.hydrate(record)
+    const last = recent.find(run => run.status === 'completed' || run.status === 'failed')
+    const summary = last?.finishedAt && last.url === publicAddress(site.url)
+      ? { lastRunAt: last.finishedAt.toISOString(), score: last.status === 'completed' ? last.score : null }
+      : {}
+    return { ...view(site, recent[0]), ...summary }
+  })
 }
 
 async function nextSlot(ownerId: string, limit: number | null) {

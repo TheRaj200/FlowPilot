@@ -12,5 +12,6 @@ export const account = z.object({
   role: z.enum(['user', 'admin']),
   plan: z.string(),
   entitlements: planSchema.optional(),
+  planEndsAt: z.iso.datetime().optional(),
 })
 export type Account = z.infer<typeof account>
