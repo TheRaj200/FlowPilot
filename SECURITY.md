@@ -38,6 +38,14 @@ Each dispatch checks the stored account, plan and website again. The API exposes
 
 The readiness endpoint checks connection state and database index initialization. Worker liveness and replica health are separate concerns. A sleeping host delays scheduler ticks. The next scan coalesces missed intervals once the process returns. Monitor both queue age and the worker process in a hosted deployment.
 
+## AI suggestions
+
+The worker reads `FLOWPILOT_GEMINI_API_KEY` and sends it in the request header to a fixed Google endpoint. Redirects are disabled. No key is required by the React client. Use a dedicated free-tier project, keep credentials out of source control and recordings, and rotate any credential disclosed in chat or logs. Review the [Gemini API data terms](https://ai.google.dev/gemini-api/terms) before enabling this integration for customer sites.
+
+The worker sends scoring rules, grouped evidence, counts and scores. It excludes HTML, page copy, hostnames, URLs, email addresses, cookies and billing details. The UI renders output as plain text. Only the stored report supplies links. The API accepts a run identifier for analysis and does not forward user prompts. It checks ownership and the current plan. Manual generation is limited to five requests per account per 15 minutes per API process.
+
+Model suggestions can still be incorrect. A human should verify them before editing a site. The service never applies a change. A request already sent cannot be withdrawn on downgrade. Scheduled job volume can exhaust shared model quota. A hosted deployment should monitor quota and enforce provider-wide limits across workers.
+
 ## Billing
 
 Razorpay uses Test Mode only. The client receives the public test key ID and an owner-bound subscription ID. API and webhook secrets stay on the server. Checkout and webhook signatures use separate secrets and timing-safe comparisons. The webhook endpoint verifies the unparsed request body following [Razorpay's validation guidance](https://razorpay.com/docs/webhooks/validate-test/). It does not require a browser session. User-initiated billing writes require authentication and the same origin and header checks as other account actions.

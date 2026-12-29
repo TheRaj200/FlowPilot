@@ -101,6 +101,22 @@ On 29 December 2026, two separate local test accounts added real websites throug
 
 Four Apple documents exceeded 512 KiB, including 885,534 bytes at `/store`. Microsoft's `/en-in/surface` response took 2,692 ms, contained 637,306 bytes and had no H1. A redirect to an already visited page reduced the Microsoft sample. Site content, regional redirects and network timings vary. Automated tests use fixtures so the build does not depend on these sites.
 
+## AI suggestions from stored reports
+
+The worker uses [Gemini 3.5 Flash-Lite](https://ai.google.dev/gemini-api/docs/pricing#gemini-3.5-flash-lite) through its REST API. A free-tier project can run this flow without a paid model subscription. The trade-off is provider availability, quota and the need for a worker credential. Local payment simulation still calls the real model when configured. Automated tests inject a provider and use no external model calls.
+
+The same guarded MongoDB write saves the report and marks the AI stage queued for eligible accounts. A separate loop claims this stage with a 90-second lease and reads the validated report from the database. A slow model cannot block the crawler. It checks the account before sending and again before saving. A downgrade cancels outstanding AI work. Report reads also check the current plan, so the owner retains the underlying measurements after returning to Free.
+
+Repeated findings with the same rule are grouped. The model receives the first issue ID per rule, severity, count and up to three distinct evidence examples, plus scores and page count. [Structured output](https://ai.google.dev/gemini-api/docs/structured-output) restricts the model to a list of up to four recommendations in priority order. Local validation rejects unknown or repeated IDs, malformed fields and embedded links or tags. The UI joins each recommendation to matching pages using the saved report. The model cannot supply destination URLs or change scores.
+
+Requests time out after 30 seconds. Transport failures, HTTP 408, 429, 5xx and unusable answers can retry after 30 seconds and then 120 seconds. A longer Retry-After is respected within the ten-minute retry budget. Once retries are exhausted, the user can request a fresh analysis of the same saved report. A crash after the provider responds can consume another request on recovery. The lease token keeps a stale response from replacing the accepted result.
+
+### Verification on 29 December 2026
+
+A temporary Pro account using simulated checkout audited five pages on www.microsoft.com in run `6b33cfa2f1079e9e9daa5d08`. At 15:20:14.867 UTC the worker saved a score of 82 and eight findings. At 15:20:51.336 UTC Gemini completed its second attempt. Four recommendations referenced measured HTML size, HTML response time, skipped heading levels and a missing main heading. Reload preserved the result. After cancellation the report remained accessible and the AI tab was hidden.
+
+One suggestion assumed the solution was a hosting upgrade. I revised the prompt to ask for repeated measurements before recommending a change. A second Business test used fixture HTML and a real Gemini response. It exercised a missing-key failure, manual retry and a temporary provider error. The retry produced two fixes without another crawl. The slow-response fix asked the reader to isolate the slowest network phase. Browser checks covered 11 widths from 320 to 1920 pixels. The temporary test databases were removed.
+
 ## Subscription reconciliation
 
 The Gateway interface supports Razorpay Test Mode and a local simulator. The simulator has its own collection, so local success and failure actions exercise the same reconciliation and downgrade logic. It has no recurring payment network. This keeps local review possible without merchant credentials.

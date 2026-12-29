@@ -1,6 +1,6 @@
 # FlowPilot
 
-FlowPilot checks public websites on a schedule and shows owners what the crawler measured on each page. It includes account management, subscriptions, an admin user list, recurring background audits and saved reports. AI suggestions are still in development.
+FlowPilot checks public websites on a schedule and shows owners what the crawler measured on each page. It includes account management, subscriptions, an admin user list, recurring background audits and saved reports. Pro and Business users also get prioritized fixes from Gemini.
 
 ## Run locally
 
@@ -55,6 +55,15 @@ Free allows one daily website. Pro allows ten sites at hourly or daily intervals
 
 See [how the score works](DECISIONS.md#scoring-version-1) and [two live audit examples](DECISIONS.md#live-audit-checks).
 
+## Try AI fixes
+
+1. Use a free-tier [Google AI Studio project](https://aistudio.google.com/apikey) with access to [Gemini 3.5 Flash-Lite](https://ai.google.dev/gemini-api/docs/pricing#gemini-3.5-flash-lite). Check the project's billing tier and quota. Set `FLOWPILOT_GEMINI_API_KEY` in the ignored root `.env` for local use. Restart `npm run dev` after editing it. For a hosted deployment, set the key on the worker only.
+2. Activate Pro or Business on **Billing**. The local checkout simulator works for this test. Add a site and open **Report**. The audit score is available before Gemini finishes.
+3. Select **AI fixes**. Expand a recommendation to see what to change, how to verify it and the measured evidence on the affected pages. An audit with no findings skips the model call.
+4. Older reports without suggestions offer **Generate fixes** after an upgrade. If Gemini is busy the worker retries automatically. **Retry AI fixes** requests a fresh analysis after a failure and leaves the audit and its schedule intact.
+
+Without a configured key the worker still produces audit reports. It shows an unavailable state for paid reports that need suggestions. Free users receive the audit only. Model input is limited to scores, sample size and grouped findings. See [the data boundary and provider limitations](SECURITY.md#ai-suggestions).
+
 ## Check automatic scheduling
 
 Choose **Business** in the local billing simulator, add a permitted website with **Every 15 min** and wait for the first report. Note the next audit time and close the browser. Keep MongoDB and the worker running. Sign in after the next scheduled time and open **Report**. A new entry should appear in **Run history** once the worker picks it up. Times are shown in the browser's local time zone.
@@ -102,7 +111,7 @@ To try the compiled client locally, keep MongoDB running, stop the dev servers a
 | --- | --- |
 | [apps/web](apps/web) | React, Vite, Tailwind and TanStack Query |
 | [apps/api](apps/api) | Express routes, session management, account permissions and database readiness |
-| [apps/worker](apps/worker) | Scheduling, priority, retries, page sampling, HTML analysis and scoring |
+| [apps/worker](apps/worker) | Scheduling, priority, retries, page sampling, HTML analysis, scoring and AI fixes |
 | [packages/shared](packages/shared) | Validation, plan rules and report format |
 | [packages/database](packages/database) | Mongoose models, indexes and audit queue |
 | [packages/network](packages/network) | Public URL validation, verification and limited downloads |
