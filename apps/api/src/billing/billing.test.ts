@@ -3,6 +3,7 @@ import { MongoMemoryServer } from 'mongodb-memory-server-core'
 import request from 'supertest'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { User, Session } from '@flowpilot/database/accounts'
+import { AuditRun } from '@flowpilot/database/audits'
 import { BillingEvent, DemoSubscription } from '@flowpilot/database/billing'
 import { Website } from '@flowpilot/database/websites'
 import { connectDatabase, disconnectDatabase } from '@flowpilot/database/connection'
@@ -31,7 +32,7 @@ afterAll(async () => {
   await server?.stop()
 })
 beforeEach(async () => {
-  await Promise.all([BillingEvent.deleteMany({}), DemoSubscription.deleteMany({}), Website.deleteMany({}),
+  await Promise.all([BillingEvent.deleteMany({}), DemoSubscription.deleteMany({}), Website.deleteMany({}), AuditRun.deleteMany({}),
     User.deleteMany({}), Session.deleteMany({})])
 })
 afterEach(() => { vi.unstubAllGlobals() })
@@ -132,6 +133,20 @@ describe('subscription billing', () => {
     await post({ type: 'cancel', subscriptionId }).expect(409)
     expect((await get()).plan).toBe('Pro')
     expect(await Website.countDocuments({ paused: false })).toBe(1)
+  })
+
+  it('revokes pending AI leases on cancellation while keeping the underlying audit', async () => {
+    const { post, ownerId } = await fixture(demo)
+    const subscriptionId = (await post({ type: 'checkout', plan: 'Business' })).body.data.subscriptionId
+    await post({ type: 'demo', success: true, subscriptionId }).expect(200)
+    const site = await Website.create({ ownerId, slot: 1, url: 'https://www.apple.com/', intervalMinutes: 15 })
+    const row = await AuditRun.create({ ownerId, websiteId: site.id, url: site.url, scheduledFor: new Date(),
+      status: 'completed', score: 84, ai: { status: 'running', leaseToken: 'expired' } })
+    await post({ type: 'cancel', subscriptionId }).expect(200)
+    const after = await AuditRun.findById(row.id).orFail()
+    expect(after.ai).toBeUndefined()
+    expect(after.score).toBe(84)
+    expect(after.status).toBe('completed')
   })
 
   it('checks Razorpay pricing, callback identity, signature and current paid status', async () => {

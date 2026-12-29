@@ -3,7 +3,7 @@ import { rateLimit } from 'express-rate-limit'
 import { WebsiteError } from '@flowpilot/network/website'
 import { createWebsite, changeWebsite } from '@flowpilot/shared/websites'
 import { addSite, listSites, SiteConflict, updateSite } from './service.ts'
-import { detail, history, requestRun } from './reports.ts'
+import { detail, history, requestRun, requestSuggestions } from './reports.ts'
 
 export function websiteRoutes() {
   const router = Router()
@@ -22,7 +22,17 @@ export function websiteRoutes() {
   })
 
   router.get('/:id/runs/:runId', async (req, res) => {
-    res.json({ data: await detail(res.locals.actor.id, req.params.id, req.params.runId) })
+    res.json({ data: await detail(res.locals.actor, req.params.id, req.params.runId) })
+  })
+
+  const aiRequests = rateLimit({
+    limit: 5, windowMs: 15 * 60_000, standardHeaders: 'draft-8', legacyHeaders: false,
+    keyGenerator: (_req, res) => res.locals.actor.id,
+    message: { error: { code: 'AI_RATE_LIMIT' } },
+  })
+  router.post('/:id/runs/:runId/suggestions', aiRequests, async (req, res) => {
+    const data = await requestSuggestions(res.locals.actor.id, req.params.id, req.params.runId)
+    res.status(202).json({ data })
   })
 
   router.post('/:id/runs', writes, async (req, res) => {

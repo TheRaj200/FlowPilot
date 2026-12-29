@@ -3,11 +3,14 @@ import { afterAll, beforeAll, beforeEach, expect, it, vi } from 'vitest'
 import { MongoMemoryServer } from 'mongodb-memory-server-core'
 import request from 'supertest'
 import { AuditRun } from '@flowpilot/database/audits'
+import { User } from '@flowpilot/database/accounts'
 import { Website } from '@flowpilot/database/websites'
 import { connectDatabase, disconnectDatabase } from '@flowpilot/database/connection'
 import { WebsiteError } from '@flowpilot/network/website'
 import { binary } from '../../../../scripts/mongo.ts'
 import { processOne } from '../../../worker/src/runner.ts'
+import { processSuggestions } from '../../../worker/src/ai/runner.ts'
+import { gemini, SuggestionError, type Advisor } from '../../../worker/src/ai/gemini.ts'
 import { crawl } from '../../../worker/src/crawl.ts'
 import { createApp } from '../app.ts'
 
@@ -35,6 +38,7 @@ beforeAll(async () => {
 
 beforeEach(async () => {
   await Promise.all([Website.deleteMany({}), AuditRun.deleteMany({})])
+  await User.updateMany({}, { plan: 'Free', disabledAt: null })
   const res = await owner.post(path).set(headers)
     .send({ url: 'https://www.apple.com/?private=value', intervalMinutes: 1440 }).expect(201)
   siteId = res.body.data.id
@@ -155,4 +159,151 @@ it('rejects a late result from a worker whose lease has been reassigned', async 
   expect(done.status).toBe('completed')
   expect(done.error).toBeUndefined()
   expect(done.report.pages[0].title).toBe('Audit fixture')
+})
+
+const advisor: Advisor = {
+  model: 'test fixture',
+  suggest: async input => [{
+    issueId: input.findings[0].issueId, headline: 'Describe the page',
+    action: 'Write a concise summary in the meta description.',
+    verify: 'Inspect the document head for a description.',
+  }],
+}
+const setPlan = (plan: 'Business' | 'Pro' | 'Free') => User.updateOne({ email: 'a@example.org' }, { plan })
+
+it('keeps Free reports AI-free, permits an upgrade and blocks another owner and a subsequent downgrade', async () => {
+  await processOne(execute)
+  expect(await processSuggestions(advisor)).toBe(false)
+  const saved = await AuditRun.findOne().orFail()
+  expect(saved.ai).toBeUndefined()
+  const url = runs + '/' + saved.id
+  const generate = () => owner.post(url + '/suggestions').set(headers).send({})
+  expect((await owner.get(url)).body.data.suggestions).toBeNull()
+  await generate().expect(403)
+  await User.updateMany({}, { plan: 'Pro' })
+  await other.post(url + '/suggestions').set(headers).send({}).expect(404)
+  expect((await owner.get(url)).body.data.suggestions.status).toBe('available')
+  await generate().expect(202)
+  await generate().expect(202)
+  await processSuggestions(advisor)
+  const ready = await owner.get(url).expect(200)
+  expect(ready.body.data.suggestions).toMatchObject({ status: 'ready', attempts: 1 })
+  expect(ready.body.data.suggestions.items[0].headline).toBe('Describe the page')
+  expect(ready.text).not.toContain('leaseToken')
+  expect((await owner.get(runs)).text).not.toContain('Describe the page')
+  await setPlan('Free')
+  const free = await owner.get(url).expect(200)
+  expect(free.body.data.report).toEqual(saved.report)
+  expect(free.body.data.suggestions).toBeNull()
+  expect(free.text).not.toContain('Describe the page')
+})
+
+it.each(['Pro', 'Business'] as const)('saves the %s report before dispatch, with a single AI winner', async plan => {
+  await setPlan(plan)
+  const crawlOnce = vi.fn(execute)
+  await processOne(crawlOnce)
+  const saved = await AuditRun.findOne().orFail()
+  expect(saved.ai?.status).toBe('queued')
+  expect(saved.status).toBe('completed')
+  const suggest = vi.fn(advisor.suggest)
+  const worker = { ...advisor, suggest }
+  await Promise.all([processSuggestions(worker), processSuggestions(worker)])
+  expect(suggest).toHaveBeenCalledTimes(1)
+  expect(await processSuggestions(worker)).toBe(false)
+  expect(crawlOnce).toHaveBeenCalledTimes(1)
+  const final = await AuditRun.findById(saved.id).orFail()
+  expect(final.ai?.items).toHaveLength(1)
+  expect(final.report).toEqual(saved.report)
+  expect(final.finishedAt).toEqual(saved.finishedAt)
+  expect(final.attempts).toBe(1)
+})
+
+it('retries only the AI stage on quota and invalid output, then allows a manual recovery', async () => {
+  await setPlan('Pro')
+  await processOne(execute)
+  const original = await AuditRun.findOne().orFail()
+  const url = runs + '/' + original.id
+  const throttle = new SuggestionError('Request limit.', true, '75')
+  const suggest = vi.fn(advisor.suggest).mockRejectedValueOnce(throttle)
+    .mockResolvedValueOnce([{ issueId: 'issue-888' }]).mockRejectedValueOnce(new SuggestionError('Timed out.', true))
+  const start = Date.now()
+  await processSuggestions({ ...advisor, suggest })
+  let saved = (await owner.get(url).expect(200)).body.data
+  expect(saved.status).toBe('completed')
+  expect(saved.suggestions.status).toBe('queued')
+  expect(Date.parse(saved.suggestions.retryAt)).toBeGreaterThanOrEqual(start + 75_000)
+  expect(await processSuggestions(advisor)).toBe(false)
+  for (let i = 0; i < 2; i++) {
+    await AuditRun.updateOne({ _id: original.id }, { 'ai.retryAt': new Date(0) })
+    await processSuggestions({ ...advisor, suggest })
+  }
+  saved = (await owner.get(url).expect(200)).body.data
+  expect(saved.suggestions).toMatchObject({ status: 'failed', attempts: 3, items: [] })
+  expect(saved.report).toEqual(original.report)
+  await owner.post(url + '/suggestions').set(headers).send({}).expect(202)
+  await processSuggestions(advisor)
+  const done = await AuditRun.findOne().orFail()
+  expect(done.ai?.status).toBe('ready')
+  expect(done.attempts).toBe(1)
+  expect(done.report).toEqual(original.report)
+  expect(await AuditRun.countDocuments()).toBe(1)
+})
+
+it('removes AI work when eligibility changes before dispatch or while waiting for a response', async () => {
+  await setPlan('Business')
+  await processOne(execute)
+  await setPlan('Free')
+  const suggest = vi.fn(advisor.suggest)
+  await processSuggestions({ ...advisor, suggest })
+  expect(suggest).not.toHaveBeenCalled()
+  expect((await AuditRun.findOne())?.ai).toBeUndefined()
+  await setPlan('Pro')
+  await AuditRun.updateOne({}, { ai: { status: 'queued' } })
+  await processSuggestions({ ...advisor, suggest: async input => {
+    await User.updateOne({ email: 'a@example.org' }, { disabledAt: new Date() })
+    return advisor.suggest(input)
+  } })
+  expect((await AuditRun.findOne())?.ai).toBeUndefined()
+})
+
+it('discards a late AI response after a replacement worker has recovered the lease', async () => {
+  await setPlan('Business')
+  await processOne(execute)
+  await processSuggestions({ model: 'expired', suggest: async input => {
+    await AuditRun.updateOne({}, { 'ai.leaseUntil': new Date(0) })
+    await processSuggestions(advisor)
+    return advisor.suggest(input)
+  } })
+  expect((await AuditRun.findOne())?.ai?.model).toBe(advisor.model)
+})
+
+it('keeps the saved score accessible without a provider key', async () => {
+  await setPlan('Pro')
+  await processOne(execute)
+  await processSuggestions(gemini(undefined))
+  const row = await AuditRun.findOne().orFail()
+  expect(row.ai?.status).toBe('failed')
+  expect(row.status).toBe('completed')
+  expect(row.score).toBe(row.report.score)
+})
+
+it('spends no AI quota for an audit with no findings or for a failed crawl', async () => {
+  await setPlan('Pro')
+  await processOne(async input => crawl(input, async (href, options) => {
+    const url = new URL(href)
+    await options.before(url, new AbortController().signal)
+    const policy = url.pathname === '/robots.txt'
+    const html = '<title>Sample</title><meta name="description" content="Home">' +
+      '<h1>Home</h1><div itemtype="https://schema.org/Organization"></div>'
+    return { url, status: 200, responseMs: 90, type: policy ? 'text/plain' : 'text/html',
+      body: Buffer.from(policy ? 'User-agent: *' : url.pathname === '/sitemap.xml' ? '<urlset></urlset>' : html) }
+  }, 0))
+  const clean = await AuditRun.findOne().orFail()
+  expect(clean.ai).toMatchObject({ status: 'ready', attempts: 0, items: [] })
+  expect(clean.score).toBe(100)
+  await Website.updateOne({ _id: siteId }, { nextRunAt: new Date(0) })
+  await run().expect(202)
+  await processOne(async () => { throw new WebsiteError('ROBOTS_BLOCKED') })
+  expect((await AuditRun.findOne({ status: 'failed' }).orFail()).ai).toBeUndefined()
+  expect(await processSuggestions(advisor)).toBe(false)
 })

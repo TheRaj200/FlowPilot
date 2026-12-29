@@ -1,5 +1,6 @@
 import { User } from '@flowpilot/database/accounts'
 import { Website } from '@flowpilot/database/websites'
+import { AuditRun } from '@flowpilot/database/audits'
 import { ended, state, type PaidPlan } from '@flowpilot/shared/billing'
 import { plans } from '@flowpilot/shared/plans'
 import { withAccountWrite } from '../account-write.ts'
@@ -24,6 +25,9 @@ export async function billingInfo(owner: string, gateway?: Gateway) {
 
 async function enforceLimits(ownerId: string, name: Owner['plan']) {
   const plan = plans.find(item => item.name === name)!
+  if (!plan.ai) {
+    await AuditRun.updateMany({ ownerId, 'ai.status': { $in: ['queued', 'running'] } }, { $unset: { ai: 1 } })
+  }
   if (plan.siteLimit === null) return
   // Keep the earliest active sites. Never unsuspend a manual pause on a plan change.
   const keep = await Website.find({ ownerId, paused: false }).sort({ slot: 1 })
