@@ -1,10 +1,12 @@
 import { useEffect, useState } from 'react'
 import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query'
-import { history, runDetail, type Report, type RunSummary, type Sample } from '@flowpilot/shared/audits'
+import { history, runDetail, type Report, type RunSummary, type Sample, type Suggestions } from '@flowpilot/shared/audits'
+import type { Account } from '@flowpilot/shared/accounts'
 import { api, ApiError, getSession, sessionKey } from '../auth/api.ts'
 import { Icon } from '../../components/Icon.tsx'
 import { Lake } from '../../components/Lake.tsx'
 import { refreshAfter, timeLabel } from './timing.ts'
+import { Fixes } from './Fixes.tsx'
 import './audits.css'
 
 const date = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })
@@ -58,10 +60,13 @@ function CrawlCheck({ item, title }: { item: Sample; title: string }) {
   </li>
 }
 
-const panels = ['Findings', 'Pages', 'Crawl checks'] as const
+const panels = ['Findings', 'AI fixes', 'Pages', 'Crawl checks'] as const
 
-function Results({ report }: { report: Report }) {
-  const [panel, setPanel] = useState<typeof panels[number]>('Findings')
+function Results({ report, ai, request }: { report: Report; ai: Suggestions | null; request: () => Promise<void> }) {
+  const [chosen, setPanel] = useState<typeof panels[number]>(ai?.status === 'ready' && ai.items.length ? 'AI fixes' : 'Findings')
+  const panel = chosen === 'AI fixes' && !ai ? 'Findings' : chosen
+  const counts = { Findings: report.issues.length, Pages: report.pages.length,
+    'AI fixes': ai?.items.length || undefined, 'Crawl checks': undefined }
   return (
     <>
       <section className="audit-metrics" aria-label="Category scores">
@@ -75,14 +80,22 @@ function Results({ report }: { report: Report }) {
         ))}
       </section>
       <section className="audit-results" aria-label="Report details">
-        <div className="audit-switch">
-          {panels.map(name => (
+        <div className={'audit-switch' + (ai ? ' has-fixes' : '')}>
+          {panels.filter(name => name !== 'AI fixes' || ai).map(name => (
             <button key={name} aria-pressed={name === panel} onClick={() => setPanel(name)}>
-              {name}{name !== 'Crawl checks' && <span>{name === 'Findings' ? report.issues.length : report.pages.length}</span>}
+              {name === 'AI fixes' && (ai?.status === 'queued' || ai?.status === 'running'
+                ? <i className="site-progress" aria-hidden="true" /> : <Icon name="feather" size={16} />)}
+              {name}{counts[name] !== undefined &&
+                <span className={name === 'AI fixes' ? 'fix-count' : undefined}>{counts[name]}</span>}
             </button>
           ))}
         </div>
+        {ai && <span className="sr-only" role="status">
+          {ai.status === 'ready' && ai.items.length > 0 ? ai.items.length + ' AI fixes ready' :
+            ai.status === 'queued' || ai.status === 'running' ? 'Preparing AI fixes' : ''}
+        </span>}
         <div key={panel} className="audit-list">
+          {panel === 'AI fixes' && ai && <Fixes report={report} ai={ai} request={request} />}
           {panel === 'Findings' && (report.issues.length ? <ol>
             {report.issues.map(issue => <li key={issue.id} className="audit-finding">
               <span className={'severity ' + issue.severity}>{issue.severity}</span>
@@ -112,7 +125,7 @@ function ErrorMessage({ error, retry }: { error: Error; retry: () => void }) {
   return <p className="message" role="alert">{error.message} <button className="text-button" onClick={retry}>Try again</button></p>
 }
 
-export function AuditPage({ userId, siteId }: { userId: string; siteId: string }) {
+export function AuditPage({ userId, siteId, plan }: { userId: string; siteId: string; plan: Account['plan'] }) {
   const client = useQueryClient()
   const [selected, setSelected] = useState('')
   const [busy, setBusy] = useState(false)
@@ -151,11 +164,20 @@ export function AuditPage({ userId, siteId }: { userId: string; siteId: string }
   const latest = rows[0]
   const run = rows.find(item => item.id === selected) ?? latest
   const detail = useQuery({
-    queryKey: [...key, run?.id],
+    queryKey: [...key, run?.id, plan],
     enabled: run?.status === 'completed',
     queryFn: async () => runDetail.parse((await send('/' + run.id)).data),
-    staleTime: Infinity, retry: 1,
+    refetchInterval: query => {
+      const ai = query.state.data?.suggestions
+      if (ai?.status !== 'queued' && ai?.status !== 'running') return false
+      return ai.retryAt ? refreshAfter(ai.retryAt, true, ai.retryAt) : 2500
+    },
+    staleTime: 15_000, retry: 1,
   })
+  async function requestFixes() {
+    await send('/' + run.id + '/suggestions', {})
+    await detail.refetch({ throwOnError: true })
+  }
   const [now, setNow] = useState(() => Date.now())
   const due = site ? Date.parse(site.nextRunAt) : 0
   useEffect(() => {
@@ -234,7 +256,7 @@ export function AuditPage({ userId, siteId }: { userId: string; siteId: string }
         </details> : <p className="audit-note">{run.attempts} attempts</p>)}
       {run?.status === 'completed' && detail.isPending && <p className="audit-note" role="status">Loading report…</p>}
       {detail.isError && <ErrorMessage error={detail.error} retry={() => detail.refetch()} />}
-      {data && <Results report={data} key={run.id} />}
+      {data && <Results report={data} key={run.id} ai={detail.data?.suggestions ?? null} request={requestFixes} />}
     </>
   )
 }

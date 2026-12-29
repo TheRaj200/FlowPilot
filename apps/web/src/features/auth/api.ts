@@ -41,6 +41,9 @@ const messages: Record<string, string> = {
   AUDIT_NOT_DUE: 'The next audit is not due yet. Check the available time below.',
   AUDIT_DISABLED: 'Resume this website on a supported schedule before requesting an audit.',
   REPORT_NOT_FOUND: 'This report is not available for this account.',
+  REPORT_NOT_READY: 'Wait for the audit to finish before requesting suggestions.',
+  AI_PLAN_REQUIRED: 'AI fixes are available on Pro and Business.',
+  AI_RATE_LIMIT: 'Too many requests for AI fixes. Try again in 15 minutes.',
 }
 
 export class ApiError extends Error {

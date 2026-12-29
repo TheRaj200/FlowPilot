@@ -119,7 +119,7 @@ export function ProtectedArea({ admin = false, billing = false }: { admin?: bool
       </Header>
       {error && <p className="form-error message" role="alert">{error}</p>}
       <main>
-        {websiteId ? <AuditPage key={user.id + websiteId} userId={user.id} siteId={websiteId} />
+        {websiteId ? <AuditPage key={user.id + websiteId} userId={user.id} plan={user.plan} siteId={websiteId} />
           : admin ? <Members user={user} />
           : billing ? <Billing key={user.id} user={user} />
           : <Overview user={user} />}
