@@ -18,7 +18,8 @@ function fail(res: Response, status: number, code: string) {
 
 export function accountRoutes(config: AuthConfig) {
   const router = express.Router()
-  const sessions = createSessions(new TextEncoder().encode(config.secret))
+  const local = process.env.NODE_ENV !== 'production' && ['127.0.0.1', 'localhost'].includes(new URL(config.origin).hostname)
+  const sessions = createSessions(new TextEncoder().encode(config.secret), local)
   const options = { httpOnly: true, sameSite: 'lax' as const, secure: config.origin.startsWith('https:') }
   const access = { ...options, path: '/api/v1' }
   const refresh = { ...options, path: '/api/v1/auth' }
@@ -63,7 +64,7 @@ export function accountRoutes(config: AuthConfig) {
     const input = credentials.safeParse(req.body)
     if (!input.success) return fail(res, 400, 'INVALID_INPUT')
     const user = await authenticate(input.data.email, input.data.password)
-    if (!user) return fail(res, 401, 'INVALID_LOGIN')
+    if (!user || (user.developmentOnly && !local)) return fail(res, 401, 'INVALID_LOGIN')
     setSession(res, await sessions.start(user))
   })
 

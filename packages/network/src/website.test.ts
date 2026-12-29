@@ -21,11 +21,19 @@ describe('public website input and transport with no external requests', () => {
 
   it('refuses mixed public and special-purpose DNS answers', async () => {
     const request = vi.fn()
-    for (const address of ['192.168.1.1', '169.254.1.1', '::1', 'fc00::1', 'fe80::1', '::ffff:127.0.0.1']) {
+    for (const address of ['192.168.1.1', '169.254.1.1', '::1', 'fc00::1', 'fe80::1', '::ffff:127.0.0.1',
+      '64:ff9b::7f00:1', '64:ff9b::c0a8:101']) {
       const resolve = async () => [...addresses, { address, family: address.includes(':') ? 6 : 4 }]
       await expect(verifyWebsite(host, { resolve, request })).rejects.toThrow('PUBLIC_SITE_REQUIRED')
     }
     expect(request).not.toHaveBeenCalled()
+  })
+
+  it('allows RFC 6052 NAT64 addresses wrapping a public IPv4', async () => {
+    const resolve = async () => [{ address: '64:ff9b::6766:ea03', family: 6 }, ...addresses]
+    const request = vi.fn().mockResolvedValue(reply)
+    await expect(verifyWebsite(host, { resolve, request })).resolves.toBeUndefined()
+    expect(request).toHaveBeenCalledTimes(1)
   })
 
   it('revalidates DNS on a redirect and passes only checked addresses to transport', async () => {

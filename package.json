@@ -14,7 +14,6 @@
   "scripts": {
     "db": "node scripts/local-db.ts",
     "billing:check": "node --env-file-if-exists=.env scripts/razorpay.ts",
-    "billing:setup": "node scripts/razorpay.ts --setup",
     "make-admin": "node --env-file-if-exists=.env scripts/make-admin.ts",
     "dev": "concurrently --kill-others-on-fail -n api,web,worker -c green,yellow,blue \"npm run dev -w @flowpilot/api\" \"npm run dev -w @flowpilot/web\" \"npm run worker\"",
     "worker": "npm run start -w @flowpilot/worker",

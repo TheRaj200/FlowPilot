@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { User } from '@flowpilot/database/accounts'
 import { AuditRun, queueAudit, type DueSite } from '@flowpilot/database/audits'
 import { Website } from '@flowpilot/database/websites'
+import { expireDue } from '@flowpilot/database/membership'
 import { plans, schedules, supportsSchedule } from '@flowpilot/shared/plans'
 
 export const ownerPlan = [
@@ -9,8 +10,12 @@ export const ownerPlan = [
   { $set: { plan: { $cond: [
     { $arrayElemAt: ['$account.disabledAt', 0] }, null, { $arrayElemAt: ['$account.plan', 0] },
   ] } } },
+  { $set: {
+    priority: { $ifNull: [{ $arrayElemAt: ['$account.membership.offer.priority', 0] },
+      { $in: ['$plan', plans.filter(plan => plan.priority).map(plan => plan.name)] }] },
+    minimum: { $arrayElemAt: ['$account.membership.offer.minInterval', 0] },
+  } },
   { $unset: 'account' },
-  { $set: { priority: { $in: ['$plan', plans.filter(plan => plan.priority).map(plan => plan.name)] } } },
 ]
 const allowed = plans.map(plan => ({
   plan: plan.name,
@@ -18,10 +23,14 @@ const allowed = plans.map(plan => ({
 }))
 
 export async function enqueueDue(now = new Date()) {
+  await expireDue()
   const due = await Website.aggregate<DueSite>([
     { $match: { paused: false, nextRunAt: { $lte: now } } },
     ...ownerPlan,
-    { $match: { $or: allowed } },
+    { $match: { plan: { $ne: null }, $or: [
+      { minimum: null, $or: allowed },
+      { minimum: { $ne: null }, $expr: { $gte: ['$intervalMinutes', '$minimum'] } },
+    ] } },
     { $sort: { priority: -1, nextRunAt: 1, _id: 1 } },
     // Scan in dispatch order so the active-run lookup can stop at the first full batch.
     { $lookup: {

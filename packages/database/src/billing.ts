@@ -1,19 +1,38 @@
 import { model, Schema } from 'mongoose'
+import type { Offer } from '@flowpilot/shared/billing'
 
-const eventSchema = new Schema({
+const fields = {
+  name: { type: String, required: true },
+  amount: { type: Number, required: true },
+  version: { type: Number, required: true },
+  siteLimit: { type: Number, default: null },
+  minInterval: { type: Number, required: true },
+  ai: { type: Boolean, required: true },
+  priority: { type: Boolean, required: true },
+  visible: { type: Boolean, required: true },
+}
+export const offerSchema = new Schema<Offer>({ ...fields, id: { type: String, required: true } }, { _id: false, id: false })
+const catalog = new Schema({
+  ...fields, _id: { type: String, required: true },
+  nameKey: { type: String, unique: true, required: true }, editedBy: Schema.Types.ObjectId,
+}, { timestamps: true })
+const order = new Schema({
   _id: { type: String, required: true },
-  event: { type: String, required: true },
-  subscriptionId: String,
-  processedAt: Date,
+  ownerId: { type: Schema.Types.ObjectId, required: true, ref: 'User' },
+  provider: { type: String, enum: ['demo', 'razorpay'] as const, required: true },
+  offer: { type: offerSchema, required: true },
+  open: { type: Boolean, required: true, default: true },
+  status: { type: String, required: true, default: 'created',
+    enum: ['created', 'failed', 'authorized', 'paid', 'cancelled', 'refunded', 'review'] as const },
+  paymentId: String, endsAt: Date,
+}, { timestamps: true })
+order.index({ ownerId: 1 }, { unique: true, partialFilterExpression: { open: true } })
+order.index({ paymentId: 1 }, { unique: true, sparse: true })
+const events = new Schema({
+  _id: { type: String, required: true },
+  event: { type: String, required: true }, orderId: String, processedAt: Date,
 }, { timestamps: true })
 
-// The simulator keeps its own source of truth so it exercises the same reconciliation path.
-const demoSchema = new Schema({
-  _id: { type: String, required: true },
-  plan: { type: String, enum: ['Pro', 'Business'] as const, required: true },
-  status: { type: String, enum: ['created', 'failed', 'active', 'cancelled'] as const, required: true },
-  currentEnd: { type: Date, default: null },
-}, { timestamps: true })
-
-export const BillingEvent = model('BillingEvent', eventSchema)
-export const DemoSubscription = model('DemoSubscription', demoSchema)
+export const BillingPlan = model('BillingPlan', catalog)
+export const BillingOrder = model('BillingOrder', order)
+export const BillingEvent = model('BillingEvent', events)

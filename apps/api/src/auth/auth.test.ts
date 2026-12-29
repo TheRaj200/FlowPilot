@@ -68,6 +68,16 @@ describe('account lifecycle with isolated MongoDB', () => {
     expect(await User.countDocuments()).toBe(0)
   })
 
+  it('keeps development-only accounts out of a hosted deployment sharing the same database', async () => {
+    await post('signup', details).expect(201)
+    await User.updateOne({ email: details.email }, { role: 'admin', developmentOnly: true })
+    const local = await post('login', details).expect(200)
+    const remote = 'https://app.example.org'
+    const hosted = createApp(undefined, { origin: remote, secret })
+    await request(hosted).post(path + 'login').set({ ...headers, Origin: remote }).send(details).expect(401)
+    await request(hosted).get(adminPath).set('Cookie', local.headers['set-cookie']).expect(401)
+  })
+
   it('rejects wrong credentials and limits repeated attempts', async () => {
     await post('signup', details).expect(201)
     const wrong = await post('login', { ...details, password: 'wrong password' }).expect(401)

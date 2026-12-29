@@ -16,6 +16,8 @@ The public plan finder is a recommendation tool. New accounts start on Free. Onl
 
 ## Before hosting customer data
 
+Accounts explicitly marked `developmentOnly` can sign in only on a loopback development origin. The hosted API also rejects their existing sessions. Provision a separate reviewer account with a unique password for deployment.
+
 Local MongoDB has no authentication and is for a single developer on a trusted machine. The local inbox retains the last link on disk. Email ownership verification and production mail delivery are pending. Registration discloses duplicate addresses. Reset response timings may vary.
 
 Configure a dedicated authenticated database, HTTPS, a private signing secret and a trusted reverse proxy before deployment. The current in-process rate limiter resets on restart and is unsuitable for multiple instances. Add a shared limiter and verify client IP handling behind the chosen proxy. Browsers without Web Locks can race during simultaneous refresh and require another login.
@@ -48,10 +50,8 @@ Model suggestions can still be incorrect. A human should verify them before edit
 
 ## Billing
 
-Keep all merchant settings in the ignored `.env` or the API's private deployment environment. The setup command contacts the fixed Razorpay API host with a Test Mode key pair, rejects redirects and saves missing plan IDs locally. The setup output omits credential values and response bodies. The read-only check verifies both plans. Neither command registers the webhook.
+The API accepts Razorpay Test Mode only. Keep the three merchant settings in the API environment. Checkout receives a public test key ID, an owner-bound order ID and the approved amount. Only an authenticated administrator can edit the catalogue. Price and benefits come from the server's stored order. The API rejects customer-supplied amounts.
 
-The API checks plan ID, currency, amount and monthly interval before granting a paid tier on a provider refresh. Oversized or compressed webhook requests are rejected. Unverified browser callbacks never grant a tier. Closing the checkout causes a fresh status check to handle a charge that completed before the callback arrived.
+The checkout signature uses the API secret and the stored order ID. Webhook signatures use an independent secret and the unparsed body following [Razorpay's verification guidance](https://razorpay.com/docs/webhooks/validate-test/). Oversized and compressed webhook bodies are rejected. Provider reads use a fixed HTTPS host, timeouts and no redirects. Captured payments must match the local order, amount and currency. Closing the checkout triggers reconciliation. A pending or failed payment grants no new access.
 
-Razorpay uses Test Mode only. The client receives the public test key ID and an owner-bound subscription ID. API and webhook secrets stay on the server. Checkout and webhook signatures use separate secrets and timing-safe comparisons. The webhook endpoint verifies the unparsed request body following [Razorpay's validation guidance](https://razorpay.com/docs/webhooks/validate-test/). It does not require a browser session. User-initiated billing writes require authentication and the same origin and header checks as other account actions.
-
-The local simulator requires a loopback application origin, a non-production environment and empty Razorpay settings. Partial or live credentials disable checkout. Use separate databases for demo and hosted environments. Simulator grants are persistent local test data. This build has no automated provider migration, periodic billing reconciliation or secret rotation. Test actual dashboard delivery and retries before relying on hosted billing.
+The simulator requires a loopback origin, a non-production environment and empty merchant settings. Keep simulator and hosted databases separate. Webhook delivery needs public HTTPS. Reconcile open orders manually if both callback and webhook delivery fail. A late captured payment on a discarded checkout requires manual review. There is no automatic refund, proration, monetary credit, recurring debit or automatic secret rotation.

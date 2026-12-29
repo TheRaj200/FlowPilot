@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { planSchema } from './plans.ts'
 
 export const email = z.string().trim().max(254).toLowerCase().pipe(z.email())
 export const password = z.string().min(10).max(128)
@@ -9,6 +10,7 @@ export const account = z.object({
   id: z.string(),
   email: z.string(),
   role: z.enum(['user', 'admin']),
-  plan: z.enum(['Free', 'Pro', 'Business']),
+  plan: z.string(),
+  entitlements: planSchema.optional(),
 })
 export type Account = z.infer<typeof account>

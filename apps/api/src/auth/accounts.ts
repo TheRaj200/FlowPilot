@@ -1,6 +1,7 @@
 import { randomBytes } from 'node:crypto'
 import { hash, verify } from '@node-rs/argon2'
 import { Session, User } from '@flowpilot/database/accounts'
+import { freshAccount } from '@flowpilot/database/membership'
 import { digest } from './sessions.ts'
 
 export type SendReset = (email: string, token: string) => Promise<void>
@@ -21,7 +22,7 @@ export async function authenticate(email: string, password: string) {
   const user = await User.findOne({ email }).select('+passwordHash')
   dummyHash ??= hashPassword(randomBytes(32).toString('hex'))
   const valid = await verify(user?.passwordHash ?? await dummyHash, password)
-  return user && valid && !user.disabledAt ? user : null
+  return user && valid && !user.disabledAt ? freshAccount(user) : null
 }
 
 export async function requestReset(email: string, sendReset: SendReset) {

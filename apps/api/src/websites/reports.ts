@@ -1,6 +1,6 @@
 import { AuditRun, publicAddress, queueAudit } from '@flowpilot/database/audits'
 import { Website } from '@flowpilot/database/websites'
-import { plans, supportsSchedule } from '@flowpilot/shared/plans'
+import { accessPlan, supportsSchedule } from '@flowpilot/shared/plans'
 import type { Account } from '@flowpilot/shared/accounts'
 import { withAccountWrite } from '../account-write.ts'
 import { SiteConflict } from './service.ts'
@@ -35,10 +35,6 @@ export async function history(ownerId: string, id: unknown, cursor: unknown) {
   }
 }
 
-function canSuggest(plan: Account['plan']) {
-  return plans.some(item => item.name === plan && item.ai)
-}
-
 function suggestionView(run: InstanceType<typeof AuditRun>) {
   if (run.status !== 'completed' || !run.report) return null
   const ai = run.ai
@@ -50,7 +46,7 @@ function suggestionView(run: InstanceType<typeof AuditRun>) {
 }
 
 export async function detail(actor: Account, id: unknown, runId: unknown) {
-  const eligible = canSuggest(actor.plan)
+  const eligible = accessPlan(actor).ai
   const query = AuditRun.findOne({ _id: validId(runId), ownerId: actor.id, websiteId: validId(id) })
   const run = await (eligible ? query : query.select('-ai'))
   if (!run) throw new SiteConflict('REPORT_NOT_FOUND', 404)
@@ -59,7 +55,7 @@ export async function detail(actor: Account, id: unknown, runId: unknown) {
 
 export function requestSuggestions(ownerId: string, id: unknown, runId: unknown) {
   return withAccountWrite(ownerId, async user => {
-    if (user.disabledAt || !canSuggest(user.plan)) throw new SiteConflict('AI_PLAN_REQUIRED', 403)
+    if (user.disabledAt || !accessPlan(user).ai) throw new SiteConflict('AI_PLAN_REQUIRED', 403)
     const filter = { _id: validId(runId), ownerId, websiteId: validId(id) }
     const run = await AuditRun.findOne(filter)
     if (!run) throw new SiteConflict('REPORT_NOT_FOUND', 404)
@@ -77,7 +73,7 @@ export function requestSuggestions(ownerId: string, id: unknown, runId: unknown)
 export function requestRun(ownerId: string, id: unknown) {
   return withAccountWrite(ownerId, async user => {
     const site = await findSite(ownerId, id)
-    const plan = plans.find(item => item.name === user.plan)
+    const plan = accessPlan(user)
     if (user.disabledAt || !plan || site.paused || !supportsSchedule(plan, site.intervalMinutes)) {
       throw new SiteConflict('AUDIT_DISABLED', 403)
     }

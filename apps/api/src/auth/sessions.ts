@@ -1,12 +1,14 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { SignJWT, jwtVerify } from 'jose'
 import { Session, User } from '@flowpilot/database/accounts'
+import { freshAccount } from '@flowpilot/database/membership'
+import { planSchema, type Plan } from '@flowpilot/shared/plans'
 import type { Account } from '@flowpilot/shared/accounts'
 
 export const accessSeconds = 10 * 60
 const sessionSeconds = 7 * 24 * 60 * 60
 const issuer = 'flowpilot'
-type Principal = Account & { authVersion: number }
+type Principal = Account & { authVersion: number; membership?: { offer: Plan } | null }
 
 export function digest(token: string) {
   return createHash('sha256').update(token).digest('hex')
@@ -14,10 +16,10 @@ export function digest(token: string) {
 
 export function publicAccount(user: Principal): Account {
   const { id, email, role, plan } = user
-  return { id, email, role, plan }
+  return { id, email, role, plan, ...(user.membership && { entitlements: planSchema.parse(user.membership.offer) }) }
 }
 
-export function createSessions(key: Uint8Array) {
+export function createSessions(key: Uint8Array, local = false) {
   async function read(token: string | undefined, kind: 'access' | 'refresh') {
     if (!token) return null
     try {
@@ -56,8 +58,9 @@ export function createSessions(key: Uint8Array) {
     if (!ids) return null
     const session = await Session.findOne({ ...ids, expiresAt: { $gt: new Date() } })
     if (!session) return null
-    const user = await User.findOne({ _id: ids.userId, disabledAt: null, authVersion: session.authVersion })
-    return user && { session, user }
+    const user = await User.findOne({ _id: ids.userId, disabledAt: null, authVersion: session.authVersion,
+      ...(!local && { developmentOnly: { $ne: true } }) })
+    return user && { session, user: await freshAccount(user) }
   }
 
   async function current(token?: string) {

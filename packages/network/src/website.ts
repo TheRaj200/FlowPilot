@@ -47,10 +47,17 @@ type Transport = {
   request: (url: URL, address: Address, signal: AbortSignal, maxBytes?: number) => Promise<Reply>
 }
 
+const globalIPv6 = ipaddr.IPv6.parse('2000::')
+
 function isPublic({ address }: Address) {
   const parsed = ipaddr.parse(address)
-  if (parsed.range() !== 'unicast') return false
-  return parsed.kind() === 'ipv4' || parsed.match(ipaddr.parse('2000::'), 3)
+  if (parsed instanceof ipaddr.IPv4) return parsed.range() === 'unicast'
+  // Allow RFC 6052 NAT64 (64:ff9b::/96) only when its embedded IPv4 is public unicast.
+  if (parsed.range() === 'rfc6052') {
+    const [, , , , , , hi, lo] = parsed.parts
+    return new ipaddr.IPv4([hi >> 8, hi & 0xff, lo >> 8, lo & 0xff]).range() === 'unicast'
+  }
+  return parsed.range() === 'unicast' && parsed.match(globalIPv6, 3)
 }
 
 export async function readBody(res: IncomingMessage, maxBytes: number) {

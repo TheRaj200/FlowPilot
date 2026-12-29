@@ -9,7 +9,7 @@ export const schedules = [
 export type Interval = typeof schedules[number]['minutes']
 
 export const planSchema = z.object({
-  name: z.enum(['Free', 'Pro', 'Business']),
+  name: z.string().trim().min(1).max(30),
   siteLimit: z.number().int().positive().nullable(),
   minInterval: z.union([z.literal(1440), z.literal(60), z.literal(15)]),
   ai: z.boolean(),
@@ -26,6 +26,10 @@ export const plans: readonly Plan[] = [
 ]
 
 export type Requirements = { sites: number; minutes: number; ai: boolean }
+
+export function accessPlan(owner: { plan: string; entitlements?: Plan; membership?: { offer: Plan } | null }) {
+  return owner.entitlements ?? owner.membership?.offer ?? plans.find(item => item.name === owner.plan) ?? plans[0]
+}
 
 export function supportsSchedule(plan: Plan, minutes: number): minutes is Interval {
   return schedules.some(option => option.minutes === minutes) && minutes >= plan.minInterval

@@ -2,7 +2,7 @@ import { Website } from '@flowpilot/database/websites'
 import { AuditRun, queueAudit } from '@flowpilot/database/audits'
 import { withAccountWrite } from '../account-write.ts'
 import { verifyWebsite, websiteUrl } from '@flowpilot/network/website'
-import { plans, supportsSchedule } from '@flowpilot/shared/plans'
+import { accessPlan, supportsSchedule } from '@flowpilot/shared/plans'
 import type { Account } from '@flowpilot/shared/accounts'
 import type { WebsiteInput, WebsiteChange } from '@flowpilot/shared/websites'
 
@@ -15,14 +15,17 @@ export class SiteConflict extends Error {
 }
 
 function checkInterval(actor: Account, interval: number) {
-  const plan = plans.find(candidate => candidate.name === actor.plan)!
+  const plan = accessPlan(actor)
   if (!supportsSchedule(plan, interval)) throw new SiteConflict('INTERVAL_NOT_ALLOWED', 403)
   return plan
 }
 
 async function saveFor<T>(actor: Account, action: () => Promise<T>) {
   return withAccountWrite(actor.id, async user => {
-    if (user.disabledAt || user.plan !== actor.plan) throw new SiteConflict('ACCOUNT_CHANGED')
+    const current = accessPlan(user)
+    const previous = accessPlan(actor)
+    if (user.disabledAt || user.plan !== actor.plan || current.siteLimit !== previous.siteLimit ||
+        current.minInterval !== previous.minInterval) throw new SiteConflict('ACCOUNT_CHANGED')
     return action()
   })
 }

@@ -1,10 +1,18 @@
 import { model, Schema } from 'mongoose'
+import { offerSchema } from './billing.ts'
 
 const userSchema = new Schema({
   email: { type: String, required: true, unique: true, lowercase: true, trim: true },
   passwordHash: { type: String, required: true, select: false },
   role: { type: String, enum: ['user', 'admin'] as const, default: 'user', required: true },
-  plan: { type: String, enum: ['Free', 'Pro', 'Business'] as const, default: 'Free', required: true },
+  developmentOnly: Boolean,
+  plan: { type: String, default: 'Free', required: true },
+  membership: { type: new Schema({
+    orderId: { type: String, required: true },
+    offer: { type: offerSchema, required: true },
+    endsAt: { type: Date, required: true },
+  }, { _id: false }), default: undefined },
+  limitsPending: Boolean,
   billing: { type: new Schema({
     provider: { type: String, enum: ['demo', 'razorpay'] as const, required: true },
     subscriptionId: { type: String, required: true },
@@ -20,6 +28,7 @@ const userSchema = new Schema({
   resetExpiresAt: { type: Date, select: false },
 }, { timestamps: true })
 userSchema.index({ resetHash: 1 }, { unique: true, sparse: true })
+userSchema.index({ 'membership.endsAt': 1 }, { sparse: true })
 userSchema.index({ 'billing.subscriptionId': 1 }, { unique: true, sparse: true })
 
 // One document per sign-in. Rotating the hash preserves the session's original expiry.

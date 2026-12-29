@@ -39,7 +39,10 @@ export async function processSuggestions(provider: Advisor) {
   const { run, attempts, guard } = job
 
   async function stillEligible() {
-    const owner = await User.exists({ _id: run.ownerId, disabledAt: null, plan: { $in: paid } })
+    const owner = await User.exists({ _id: run.ownerId, disabledAt: null, $or: [
+      { 'membership.offer.ai': true, 'membership.endsAt': { $gt: new Date() } },
+      { membership: null, plan: { $in: paid }, $or: [{ 'billing.currentEnd': null }, { 'billing.currentEnd': { $gt: new Date() } }] },
+    ] })
     if (owner) return true
     await AuditRun.updateOne(guard, { $unset: { ai: 1 } })
     return false

@@ -2,7 +2,8 @@ import { User } from '@flowpilot/database/accounts'
 import { AuditRun, publicAddress } from '@flowpilot/database/audits'
 import { Website } from '@flowpilot/database/websites'
 import { report } from '@flowpilot/shared/audits'
-import { plans, supportsSchedule } from '@flowpilot/shared/plans'
+import { accessPlan, supportsSchedule } from '@flowpilot/shared/plans'
+import { freshAccount } from '@flowpilot/database/membership'
 import { crawl, reason } from './crawl.ts'
 import { claimReady } from './queue.ts'
 import { retryTime } from './retry.ts'
@@ -17,9 +18,9 @@ export async function processOne(execute = crawl) {
   const guard = { _id: run.id, leaseToken, status: 'running' } as const
   const [site, user] = await Promise.all([
     Website.findOne({ _id: run.websiteId, ownerId: run.ownerId }),
-    User.findOne({ _id: run.ownerId, disabledAt: null }).select('plan'),
+    User.findOne({ _id: run.ownerId, disabledAt: null }).select('plan membership billing limitsPending'),
   ])
-  const plan = plans.find(item => item.name === user?.plan)
+  const plan = user && accessPlan(await freshAccount(user))
 
   async function skip(error: string) {
     // Leave a distinct slot when a user resumes a site that was paused before dispatch.

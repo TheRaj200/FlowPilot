@@ -1,6 +1,6 @@
 # FlowPilot
 
-FlowPilot checks public websites on a schedule and shows owners what the crawler measured on each page. It includes account management, subscriptions, an admin user list, recurring background audits and saved reports. Pro and Business users also get prioritized fixes from Gemini.
+FlowPilot checks public websites on a schedule and shows owners what the crawler measured on each page. It includes account management, monthly memberships, admin-managed plans, recurring background audits and saved reports. Pro and Business users also get prioritized fixes from Gemini.
 
 ## Run locally
 
@@ -80,21 +80,24 @@ With no Razorpay settings, the local non-production server uses the simulator. O
 2. Switch to Business. Check that the dashboard allows a 15-minute interval.
 3. Cancel the subscription to return to Free. The earliest active website keeps a daily schedule. Extra sites stay saved and paused. To swap active sites, pause the current site and resume a different one.
 
+## Manage monthly plans
+
+Open **Admin → Monthly plans** with the admin account. **New plan** lets you set the monthly price in INR, site limit, shortest audit interval, AI access and priority. Clear **Show in plan finder and billing** to hide a custom plan from new checkouts. The assignment's Free, Pro and Business benefits stay available. Pro and Business prices can be edited. The public plan finder recommends the lowest priced published plan that satisfies the request.
+
+A purchase covers one calendar month. There is no automatic debit. **Renew** adds a month to the existing end date at the displayed price. Buying another plan replaces the current plan immediately without a credit for unused days. Cancellation ends access immediately without a refund. Waiting for expiry preserves access until the end date. An unsuccessful payment leaves the current membership unchanged. Active purchases and open checkouts retain their saved terms when an admin edits a plan.
+
 ## Use Razorpay Test Mode
 
-Use a separate development database for each provider. Use only test credentials and keep all secrets in the API environment. The two monthly prices are demo choices for this assignment.
+1. In the ignored root `.env`, set `RAZORPAY_KEY_ID` (starts with `rzp_test_`), `RAZORPAY_KEY_SECRET` and a separate random `RAZORPAY_WEBHOOK_SECRET`. See [Razorpay's key instructions](https://razorpay.com/docs/payments/dashboard/account-settings/api-key-secrets). Run `npm run billing:check` for a read-only check. Keep the three values out of source control.
+2. Restart the API. Confirm **Razorpay Test Mode** in Billing and choose a plan. The server creates a [Razorpay order](https://razorpay.com/docs/api/orders/create/) in integer paise from the stored price. Razorpay plan IDs and recurring mandates are unnecessary.
+3. Select **Open Razorpay**. Use [Razorpay's test payment instructions](https://razorpay.com/docs/payments/payment-gateway/web-integration/standard/integration-steps/). Test success and failure in separate attempts. Verify the paid plan and end date. **Refresh status** reconciles a pending order if a callback was missed. Only a captured payment unlocks the plan.
+4. For webhook delivery, [register a public HTTPS endpoint](https://razorpay.com/docs/webhooks/setup-edit-payments/) ending in `/api/v1/webhooks/razorpay`. Use the same webhook secret, forward raw JSON and subscribe to `payment.captured`, `order.paid`, `payment.failed` and `refund.processed`. Check the delivery status in the dashboard. Loopback addresses cannot receive these events.
 
-1. Enable Subscriptions on the Razorpay test account. In the ignored root `.env`, set `RAZORPAY_KEY_ID` (starts with `rzp_test_`) and `RAZORPAY_KEY_SECRET` from the same [Test Mode key pair](https://razorpay.com/docs/api/authentication/). Keep `.env.example` blank.
-2. Run `npm run billing:setup` once. It checks existing plans named **FlowPilot Pro** and **FlowPilot Business**, creates missing monthly plans at ₹499 and ₹1,299 respectively, and saves missing plan IDs and a separate random webhook secret in `.env`. To reuse plans under other names, set `RAZORPAY_PRO_PLAN_ID` and `RAZORPAY_BUSINESS_PLAN_ID` before setup. The command never creates a subscription or makes a charge. Use `npm run billing:check` for a read-only check of both plans once configured.
-3. Register a public HTTPS endpoint ending in `/api/v1/webhooks/razorpay` with the same webhook secret, forwarding the raw JSON to Express. Subscribe to the [subscription events](https://razorpay.com/docs/webhooks/subscriptions/) and `payment.failed`. A local loopback address alone cannot receive Razorpay deliveries.
-4. Restart the API and check that the billing page says **Razorpay Test Mode**. Choose a paid plan, select **Open Razorpay** and use the [subscription test instructions](https://razorpay.com/docs/payments/subscriptions/test/). Subscriptions start immediately with twelve monthly cycles. Use **Refresh status** to reconcile a missed callback.
-5. Check successful activation, renewal failure, plan change and cancellation. Some cards restrict [in-place changes](https://razorpay.com/docs/payments/subscriptions/update/). If a switch is rejected, the current plan stays in place. The user can separately confirm cancellation before starting another checkout.
-
-If setup returns 401, verify the active key pair in the Test Mode dashboard. For 403, check account permissions and Subscriptions access. A partial configuration disables local checkout. After changing settings, restart the API and use a fresh test account if the previous account has a simulator subscription.
-
-The automated suite uses simulated provider responses and signed webhook fixtures. A real Razorpay test charge and public webhook delivery still require a configured test account.
+The automated suite uses simulated payment responses and signed webhook fixtures. It requires no merchant credentials.
 
 ## Try the plan finder
+
+With the default catalogue, try the following steps.
 
 1. Start with one website, a daily audit and AI fixes off. Free is highlighted.
 2. Turn on AI fixes or choose hourly audits. The recommendation changes to Pro.
