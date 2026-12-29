@@ -1,6 +1,6 @@
 # FlowPilot
 
-FlowPilot helps website owners choose an audit schedule. This build includes a plan finder, account dashboard, MongoDB-backed authentication and an admin user list. Checkout, website management, scheduled crawls and AI reports are still in development.
+FlowPilot helps website owners manage their audit schedules. This build includes a plan finder, MongoDB-backed authentication, website management and an admin user list. Checkout, scheduled crawls and AI reports are still in development.
 
 ## Run locally
 
@@ -36,7 +36,17 @@ To use an existing development database, skip `npm run db`, copy `.env.example` 
 | [GET /api/v1/ready](http://127.0.0.1:4000/api/v1/ready) | HTTP 200 when Mongoose is connected, 503 otherwise |
 | [GET /api/v1/plans](http://127.0.0.1:4000/api/v1/plans) | Free, Pro and Business limits |
 
-## Try the rules
+## Manage websites
+
+Open [the dashboard](http://127.0.0.1:5173/dashboard) after sign-in. Enter a public HTML page you are allowed to check. A bare domain defaults to HTTPS. Use a public address without tracking parameters, keys or private links.
+
+1. Choose a permitted interval and select **Add website**. The API checks the address, DNS answers and live HTTP response before saving.
+2. Pause the schedule and reload the page. The saved website still occupies a plan slot. Use **Edit** to replace its address or change its interval.
+3. Resume to recheck the URL. A failed check leaves the schedule paused. The verification date marks a connectivity check. Background audits and report history are pending.
+
+Free allows one daily website. Pro allows ten sites at hourly or daily intervals. Business allows unlimited websites with a shortest interval of 15 minutes. The plan finder previews these options. Paid checkout is pending.
+
+## Try the plan finder
 
 1. Start with one website, a daily audit and AI fixes off. Free is highlighted.
 2. Turn on AI fixes or choose hourly audits. The recommendation changes to Pro.
@@ -58,5 +68,6 @@ To try the compiled client locally, keep MongoDB running, stop the dev servers a
 | [apps/worker](apps/worker) | Next scheduled time calculation |
 | [packages/shared](packages/shared) | Account validation, plan catalogue and eligibility checks |
 | [packages/database](packages/database) | Mongoose connection, users, sessions and indexes |
+| [packages/network](packages/network) | Public URL validation and bounded HTTP verification |
 
 See [design decisions](DECISIONS.md) and [security notes](SECURITY.md).

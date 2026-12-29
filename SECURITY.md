@@ -20,6 +20,12 @@ Local MongoDB has no authentication and is for a single developer on a trusted m
 
 Configure a dedicated authenticated database, HTTPS, a private signing secret and a trusted reverse proxy before deployment. The current in-process rate limiter resets on restart and is unsuitable for multiple instances. Add a shared limiter and verify client IP handling behind the chosen proxy. Browsers without Web Locks can race during simultaneous refresh and require another login.
 
-Website ownership checks, subscription quotas, verified payment events and validation of crawler requests remain pending with those features.
+## Website requests
 
-The readiness endpoint checks connection state and initial account index setup. It does not verify replica health.
+The API scopes reads and writes to the authenticated owner and limits writes to 30 per account per minute. The server uses the stored plan to check quotas and schedules. The website form accepts HTTP and HTTPS domain URLs on their default ports. Credentials, IP literals, local hostnames and non-public DNS answers are rejected. Each redirect repeats validation. An explicit address lookup callback pins the request to a checked address while preserving the hostname for TLS. See [OWASP guidance for server-side requests](https://cheatsheetseries.owasp.org/cheatsheets/Server_Side_Request_Forgery_Prevention_Cheat_Sheet.html).
+
+Verification accepts successful HTML responses, limits redirects to four and uses an eight-second total deadline. The client closes the response after reading headers. No incoming cookies or authorization headers are forwarded. Full page retrieval will require separate body limits and robots rules. Add network-level outbound restrictions before public hosting.
+
+The app checks public reachability. It does not establish domain ownership. Paths and query strings are stored with the address, so users should supply public URLs only. Payment verification and downgrade handling remain pending.
+
+The readiness endpoint checks connection state and initial account and website index setup. It does not verify replica health.

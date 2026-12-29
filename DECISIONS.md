@@ -33,3 +33,13 @@ Local development uses a file in the ignored `.local` folder as a one-message in
 ## MongoDB at development time
 
 `npm run db` starts a standalone MongoDB Community process with a persistent local data directory. Integration tests use the same binary in an isolated temporary database. This avoids Docker and hosted credentials, at the cost of a large first download. These tests do not cover replica-set failover.
+
+## Website identity and quotas
+
+A saved URL belongs to one account. The URL parser normalizes the hostname, default port and fragment. Paths and query strings remain significant. Redirects are checked before saving the submitted address so a temporary redirect cannot silently change what the owner chose to monitor. Redirect aliases can therefore occupy separate slots.
+
+Each create takes the next numbered slot for its owner. A unique compound index on owner and slot arbitrates concurrent creates. A losing request recomputes the available slot and repeats the plan check. A second unique index prevents duplicate URLs for one owner. Free and Pro count paused sites toward their limits. Editing replaces a URL in place. Deletion is outside this build, so slot numbers remain contiguous.
+
+Edits and toggles compare the submitted version with the stored version and increment it atomically. A stale tab gets a conflict and reloads the latest settings. Each query includes the authenticated owner. URL changes and resumes repeat live verification. A failed check leaves the saved row unchanged. Initial due time is persisted for the future worker. Edits and toggles preserve it.
+
+The browser flow was checked with the public homepages of Apple and Microsoft using a temporary MongoDB database. Automated tests use an isolated HTTP transport for repeatability. Full multi-page audits and payment-driven plan downgrades remain pending.
