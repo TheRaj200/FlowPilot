@@ -1,4 +1,5 @@
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
+import { Link } from 'react-router'
 import { Icon } from './Icon.tsx'
 
 export function initialTheme() {
@@ -12,7 +13,7 @@ export function initialTheme() {
   return matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'
 }
 
-export function Header() {
+export function Header({ title, children }: { title?: string; children?: ReactNode }) {
   const [theme, setTheme] = useState(initialTheme)
   const other = theme === 'light' ? 'dark' : 'light'
 
@@ -28,11 +29,12 @@ export function Header() {
 
   return (
     <header className="bar flex items-center">
-      <div className="brand flex items-center gap-2">
+      <Link className="brand flex items-center gap-2" to="/plans">
         <img width="34" height="30" alt="" src="/flowpilot.svg" />FlowPilot
-      </div>
-      <h1>Plan finder</h1>
-      <button className="theme ml-auto" aria-label={`Switch to ${other} mode`} onClick={toggleTheme}>
+      </Link>
+      {title && <h1>{title}</h1>}
+      <nav className="bar-actions ml-auto" aria-label="Main">{children}</nav>
+      <button className="theme" aria-label={`Switch to ${other} mode`} onClick={toggleTheme}>
         <Icon key={theme} name={theme === 'light' ? 'moon' : 'sun'} size={21} />
       </button>
     </header>

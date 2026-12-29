@@ -1,5 +1,7 @@
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
+import { Link } from 'react-router'
+import { useSession } from '../auth/api.ts'
 import { planSchema, schedules, supports, type Plan, type Interval } from '@flowpilot/shared/plans'
 import { Header } from '../../components/Header.tsx'
 import { Icon } from '../../components/Icon.tsx'
@@ -115,6 +117,7 @@ function Finder({ catalog }: { catalog: Plan[] }) {
 }
 
 export function PlanFinder() {
+  const { data: user } = useSession()
   const catalog = useQuery({
     queryKey: ['plans'],
     queryFn: ({ signal }) => getPlans(signal),
@@ -123,7 +126,13 @@ export function PlanFinder() {
   })
   return (
     <div className="window">
-      <Header />
+      <title>Plan finder · FlowPilot</title>
+      <Header title="Plan finder">
+        {user ? <Link to="/dashboard">Dashboard</Link> : <>
+          <Link to="/login">Sign in</Link>
+          <Link className="join" to="/signup">Create account</Link>
+        </>}
+      </Header>
       <main>
         {catalog.data ? <Finder catalog={catalog.data} /> :
           <section className="hero">
