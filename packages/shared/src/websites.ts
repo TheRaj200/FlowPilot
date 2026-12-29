@@ -15,6 +15,9 @@ export const website = createWebsite.extend({
   paused: z.boolean(),
   pausedByPlan: z.boolean(),
   verifiedAt: z.iso.datetime(),
+  nextRunAt: z.iso.datetime(),
+  active: z.enum(['queued', 'running']).nullable(),
+  retryAt: z.iso.datetime().nullable(),
   version,
 })
 export type WebsiteInfo = z.infer<typeof website>

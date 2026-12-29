@@ -53,6 +53,22 @@ const edit = (id: string, data: object) => owner.patch(path + '/' + id).set(head
 const list = async () => (await owner.get(path).expect(200)).body.data
 
 describe('website management on standalone MongoDB', () => {
+  it('measures a changed interval from the previous start, even after a pause and resume', async () => {
+    await setPlan('Business')
+    const { body: { data } } = await add({ ...apple, intervalMinutes: 15 }).expect(201)
+    const lastStartedAt = new Date(Date.now() - 10_000)
+    await Website.updateOne({ _id: data.id }, {
+      lastStartedAt, nextRunAt: new Date(lastStartedAt.getTime() + 900_000),
+    })
+    await edit(data.id, { ...apple, version: 0 }).expect(200)
+    await edit(data.id, { paused: true, version: 1 }).expect(200)
+    await edit(data.id, { paused: false, version: 2 }).expect(200)
+    const next = async () => (await Website.findById(data.id).orFail()).nextRunAt.getTime()
+    expect(await next()).toBe(lastStartedAt.getTime() + 86_400_000)
+    await edit(data.id, { ...apple, intervalMinutes: 60, version: 3 }).expect(200)
+    expect(await next()).toBe(lastStartedAt.getTime() + 3_600_000)
+  })
+
   it('requires authentication, scopes reads and updates by owner and rejects forged inputs', async () => {
     await request(app).get(path).expect(401)
     await owner.post(path).send(apple).expect(403)

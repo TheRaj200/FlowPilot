@@ -35,6 +35,8 @@ export type Report = z.infer<typeof report>
 
 export const runSummary = z.object({
   id: z.string(), url: z.string(), status: z.enum(['queued', 'running', 'completed', 'failed']),
+  attempts: measurement, retryAt: z.iso.datetime().nullable(),
+  retries: z.array(z.object({ at: z.iso.datetime(), reason: z.string(), retryAt: z.iso.datetime() })),
   createdAt: z.iso.datetime(), finishedAt: z.iso.datetime().nullable(),
   score: percent.nullable(), error: z.string().nullable(),
 })

@@ -19,6 +19,7 @@ async function findSite(ownerId: string, id: unknown) {
 function summary(run: InstanceType<typeof AuditRun>) {
   return {
     id: run.id, url: run.url, status: run.status, createdAt: run.createdAt,
+    attempts: run.attempts, retryAt: run.retryAt ?? null, retries: run.retries,
     finishedAt: run.finishedAt ?? null, score: run.score ?? null, error: run.error ?? null,
   }
 }

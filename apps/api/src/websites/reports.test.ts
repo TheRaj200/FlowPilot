@@ -90,6 +90,26 @@ it('retains a failed run with a readable reason and can process a later due slot
   expect(list.body.data.runs.map((row: {status: string}) => row.status)).toEqual(['completed', 'failed'])
 })
 
+it('shows a scheduled retry to the owner without exposing locks or allowing the button to bypass the wait', async () => {
+  await processOne(async () => { throw new WebsiteError('HTTP_429', '90') })
+  const list = await owner.get(runs).expect(200)
+  const [pending] = list.body.data.runs
+  expect(pending).toMatchObject({ attempts: 1, status: 'queued', error: 'HTTP 429' })
+  expect(pending.leaseToken).toBeUndefined()
+  expect(pending.leaseUntil).toBeUndefined()
+  expect(Date.parse(pending.retryAt) - Date.parse(pending.retries[0].at)).toBe(90_000)
+  const dashboard = (await owner.get(path).expect(200)).body.data[0]
+  expect(dashboard).toMatchObject({ active: 'queued', retryAt: pending.retryAt, nextRunAt: list.body.data.nextRunAt })
+  expect((await run().expect(202)).body.data.id).toBe(pending.id)
+  expect(await processOne(execute)).toBe(false)
+  await AuditRun.updateOne({ _id: pending.id }, { retryAt: new Date(0) })
+  await processOne(execute)
+  const saved = (await owner.get(runs + '/' + pending.id).expect(200)).body.data
+  expect(saved).toMatchObject({ attempts: 2, status: 'completed', retryAt: null, error: null })
+  expect(saved.retries).toEqual(pending.retries)
+  expect((await owner.get(path)).body.data[0].active).toBeNull()
+})
+
 it('does not fetch paused sites and reclaims an expired worker lease', async () => {
   await Website.updateOne({ _id: siteId }, { paused: true })
   const fetch = vi.fn(execute)

@@ -30,8 +30,13 @@ async function enforceLimits(ownerId: string, name: Owner['plan']) {
     .limit(plan.siteLimit).select('_id').lean()
   await Website.updateMany({ ownerId, paused: false, _id: { $nin: keep.map(row => row._id) } },
     { $set: { paused: true, pausedByPlan: true }, $inc: { version: 1 } })
-  await Website.updateMany({ ownerId, intervalMinutes: { $lt: plan.minInterval } },
-    { $set: { intervalMinutes: plan.minInterval }, $inc: { version: 1 } })
+  // A downgrade changes the earliest legal start, including for currently paused sites.
+  await Website.updateMany({ ownerId, intervalMinutes: { $lt: plan.minInterval } }, [{
+    $set: {
+      intervalMinutes: plan.minInterval, version: { $add: ['$version', 1] },
+      nextRunAt: { $ifNull: [{ $add: ['$lastStartedAt', plan.minInterval * 60_000] }, '$nextRunAt'] },
+    },
+  }], { updatePipeline: true })
 }
 
 async function apply(user: Owner, gateway: Gateway, snapshot: Snapshot) {

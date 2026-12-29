@@ -1,5 +1,5 @@
 import { Website } from '@flowpilot/database/websites'
-import { queueAudit } from '@flowpilot/database/audits'
+import { AuditRun, queueAudit } from '@flowpilot/database/audits'
 import { withAccountWrite } from '../account-write.ts'
 import { verifyWebsite, websiteUrl } from '@flowpilot/network/website'
 import { plans, supportsSchedule } from '@flowpilot/shared/plans'
@@ -27,16 +27,25 @@ async function saveFor<T>(actor: Account, action: () => Promise<T>) {
   })
 }
 
-function view(site: InstanceType<typeof Website>) {
+type Run = Pick<InstanceType<typeof AuditRun>, 'status' | 'retryAt'>
+const activeFilter = { status: { $in: ['queued', 'running'] as const } }
+
+function view(site: InstanceType<typeof Website>, run?: Run | null) {
   return {
     id: site.id, url: site.url, intervalMinutes: site.intervalMinutes, paused: site.paused,
+    nextRunAt: site.nextRunAt.toISOString(), retryAt: run?.retryAt?.toISOString() ?? null,
+    active: run?.status === 'running' || run?.status === 'queued' ? run.status : null,
     pausedByPlan: Boolean(site.pausedByPlan), verifiedAt: site.verifiedAt.toISOString(), version: site.get('version'),
   }
 }
 
 export async function listSites(actor: Account) {
-  const sites = await Website.find({ ownerId: actor.id }).sort({ slot: 1 })
-  return sites.map(view)
+  const [sites, active] = await Promise.all([
+    Website.find({ ownerId: actor.id }).sort({ slot: 1 }),
+    AuditRun.find({ ownerId: actor.id, ...activeFilter }).select('websiteId status retryAt').lean(),
+  ])
+  const runs = new Map(active.map(run => [String(run.websiteId), run]))
+  return sites.map(site => view(site, runs.get(site.id)))
 }
 
 async function nextSlot(ownerId: string, limit: number | null) {
@@ -66,8 +75,7 @@ export async function addSite(actor: Account, input: WebsiteInput) {
     const slot = await nextSlot(ownerId, siteLimit)
     try {
       const site = await Website.create({ ownerId, slot, url, intervalMinutes: input.intervalMinutes })
-      await queueAudit(site)
-      return view(site)
+      return view(site, await queueAudit(site))
     } catch (error) {
       const key = duplicateKey(error)
       if (key === 'url') throw new SiteConflict('DUPLICATE_SITE')
@@ -96,13 +104,20 @@ export async function updateSite(actor: Account, id: string, input: WebsiteChang
       if (active >= plan.siteLimit) throw new SiteConflict('SITE_LIMIT')
     }
     try {
-      const site = await Website.findOneAndUpdate({ ...filter, version: input.version }, {
+      const reschedule = intervalMinutes !== old.intervalMinutes && old.lastStartedAt
+      const site = await Website.findOneAndUpdate({
+        ...filter, version: input.version,
+        ...(intervalMinutes !== old.intervalMinutes && { nextRunAt: old.nextRunAt }),
+      }, {
         $set: { url, intervalMinutes, paused, pausedByPlan: paused && old.pausedByPlan,
+          ...(reschedule && { nextRunAt: new Date(reschedule.getTime() + intervalMinutes * 60_000) }),
           verifiedAt: recheck ? new Date() : old.verifiedAt },
         $inc: { version: 1 },
       }, { returnDocument: 'after', runValidators: true })
       if (!site) throw new SiteConflict('SITE_CHANGED')
-      return view(site)
+      const active = await AuditRun.findOne({ ownerId: actor.id, websiteId: id, ...activeFilter })
+        .select('status retryAt').lean()
+      return view(site, active)
     } catch (error) {
       if (duplicateKey(error) === 'url') throw new SiteConflict('DUPLICATE_SITE')
       throw error

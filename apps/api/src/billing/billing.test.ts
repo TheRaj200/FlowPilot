@@ -114,12 +114,15 @@ describe('subscription billing', () => {
     await post({ type: 'demo', success: true, subscriptionId }).expect(200)
     await post({ type: 'change', plan: 'Business', subscriptionId }).expect(200)
     expect((await get()).plan).toBe('Business')
+    const lastStartedAt = new Date()
     await Website.insertMany(Array.from({ length: 40 }, (_, i) => ({
+      lastStartedAt, nextRunAt: new Date(lastStartedAt.getTime() + 900_000),
       ownerId, slot: i + 1, url: 'https://www.apple.com/?test=' + i, paused: manual && i === 0, intervalMinutes: 15,
     })))
     await post({ type: 'cancel', subscriptionId }).expect(200)
     expect((await get()).plan).toBe('Free')
     expect(await Website.countDocuments({ intervalMinutes: 1440 })).toBe(40)
+    expect(await Website.countDocuments({ nextRunAt: new Date(lastStartedAt.getTime() + 86_400_000) })).toBe(40)
     expect(await Website.countDocuments({ paused: true })).toBe(39)
     expect((await Website.findOne({ paused: false }))?.slot).toBe(manual ? 2 : 1)
     expect((await Website.findOne({ slot: 1 }))?.pausedByPlan).toBe(false)
