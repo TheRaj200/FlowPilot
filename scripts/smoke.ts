@@ -17,7 +17,7 @@ try {
   }
   const html = await get('/plans', /text\/html/)
   assert.equal(await get('/', /text\/html/), html)
-  for (const path of ['/login', '/signup', '/forgot-password', '/reset-password', '/dashboard', '/admin']) {
+  for (const path of ['/login', '/signup', '/forgot-password', '/reset-password', '/dashboard', '/admin', '/billing']) {
     assert.equal(await get(path, /text\/html/), html)
   }
   const bundle = html.match(/src="([^"]+\.js)"/)?.[1]

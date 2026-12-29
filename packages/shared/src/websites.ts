@@ -13,6 +13,7 @@ export const changeWebsite = z.union([
 export const website = createWebsite.extend({
   id: z.string(),
   paused: z.boolean(),
+  pausedByPlan: z.boolean(),
   verifiedAt: z.iso.datetime(),
   version,
 })

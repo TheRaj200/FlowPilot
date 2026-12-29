@@ -6,6 +6,7 @@ const websiteSchema = new Schema({
   url: { type: String, required: true, maxlength: 2048 },
   intervalMinutes: { type: Number, required: true, enum: [15, 60, 1440] },
   paused: { type: Boolean, required: true, default: false },
+  pausedByPlan: { type: Boolean, default: false },
   nextRunAt: { type: Date, required: true, default: Date.now },
   verifiedAt: { type: Date, required: true, default: Date.now },
 }, { timestamps: true, versionKey: 'version' })

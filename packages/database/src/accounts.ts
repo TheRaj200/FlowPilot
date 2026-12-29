@@ -5,12 +5,22 @@ const userSchema = new Schema({
   passwordHash: { type: String, required: true, select: false },
   role: { type: String, enum: ['user', 'admin'] as const, default: 'user', required: true },
   plan: { type: String, enum: ['Free', 'Pro', 'Business'] as const, default: 'Free', required: true },
+  billing: { type: new Schema({
+    provider: { type: String, enum: ['demo', 'razorpay'] as const, required: true },
+    subscriptionId: { type: String, required: true },
+    plan: { type: String, enum: ['Pro', 'Business'] as const, required: true },
+    status: { type: String, required: true },
+    currentEnd: { type: Date, default: null },
+  }, { _id: false }), default: undefined },
+  writeLease: String,
+  leaseUntil: Date,
   disabledAt: { type: Date, default: null },
   authVersion: { type: Number, required: true, default: 0 },
   resetHash: { type: String, select: false },
   resetExpiresAt: { type: Date, select: false },
 }, { timestamps: true })
 userSchema.index({ resetHash: 1 }, { unique: true, sparse: true })
+userSchema.index({ 'billing.subscriptionId': 1 }, { unique: true, sparse: true })
 
 // One document per sign-in. Rotating the hash preserves the session's original expiry.
 const sessionSchema = new Schema({
