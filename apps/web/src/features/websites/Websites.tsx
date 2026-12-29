@@ -76,7 +76,7 @@ function SiteEditor({ site, owner, draft, count, plan, saving, cancel, save }: E
                 (!item.siteLimit || item.siteLimit >= count) && (!plan.ai || item.ai))
               return <Link className="locked" key={schedule.minutes}
                 to={suggestion ? '/billing?select=' + suggestion.id : '/billing'}
-                state={{ owner, draft: { url, intervalMinutes: schedule.minutes, siteId: site?.id } }}
+                state={{ owner, draft: { url: looksPublic(url.trim()) ? url.trim() : '', intervalMinutes: schedule.minutes, siteId: site?.id } }}
                 aria-label={schedule.label + ' · Upgrade' + (suggestion ? ' to ' + suggestion.name : '')}
                 onClick={e => { if (saving) e.preventDefault() }}>
                 {schedule.label}
@@ -272,7 +272,7 @@ export function Websites({ user }: { user: Account }) {
           <div className="name">Websites</div>
           <p>
             {sites.data && <span>{used}</span>}
-            <Link to="/billing">{full ? 'Upgrade plan' : 'Manage plan'}</Link>
+            {(!full || added || showForm) && <Link to="/billing">Manage plan</Link>}
           </p>
         </div>
       </section>

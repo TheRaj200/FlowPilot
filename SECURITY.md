@@ -54,4 +54,6 @@ The API accepts Razorpay Test Mode only. Keep the three merchant settings in the
 
 The checkout signature uses the API secret and the stored order ID. Webhook signatures use an independent secret and the unparsed body following [Razorpay's verification guidance](https://razorpay.com/docs/webhooks/validate-test/). Oversized and compressed webhook bodies are rejected. Provider reads use a fixed HTTPS host, timeouts and no redirects. Captured payments must match the local order, amount and currency. Closing the checkout triggers reconciliation. A pending or failed payment grants no new access.
 
+Plan selections and report links are navigation hints. Only the server can grant a plan. Return links accept a website ID and a run ID in the expected format, and the report API checks ownership. A public website draft can be held in browser history state while changing schedules. Keep sensitive parameters out of website URLs.
+
 The simulator requires a loopback origin, a non-production environment and empty merchant settings. Keep simulator and hosted databases separate. Webhook delivery needs public HTTPS. Reconcile open orders manually if both callback and webhook delivery fail. A late captured payment on a discarded checkout requires manual review. There is no automatic refund, proration, monetary credit, recurring debit or automatic secret rotation.

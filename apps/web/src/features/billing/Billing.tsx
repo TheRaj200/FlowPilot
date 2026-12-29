@@ -1,7 +1,7 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { billingView, checkout, type BillingView, type Offer } from '@flowpilot/shared/billing'
+import { billingView, checkout, type BillingView } from '@flowpilot/shared/billing'
 import { schedules } from '@flowpilot/shared/plans'
 import type { Account } from '@flowpilot/shared/accounts'
 import { api, ApiError, getSession, sessionKey } from '../auth/api.ts'
@@ -9,10 +9,10 @@ import { Icon } from '../../components/Icon.tsx'
 import { Lake } from '../../components/Lake.tsx'
 import { openCheckout } from './razorpay.ts'
 import { matchPlan } from '../plans/catalog.ts'
+import { afterBilling, replacesOrder, reportPath, type Intent } from './journey.ts'
 import { price } from './price.ts'
 import './billing.css'
 
-type Intent = { type: 'checkout'; offer: Offer } | { type: 'cancel' | 'discard'; orderId: string }
 const date = (value: string) => new Date(value).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })
 
 function Confirm({ action, data, close, submit }: {
@@ -27,8 +27,7 @@ function Confirm({ action, data, close, submit }: {
   const demo = data.provider === 'demo'
   const selected = action.type === 'checkout' ? action.offer : null
   const current = data.membership
-  const replacing = data.pending && (action.type === 'cancel' || (selected &&
-    (selected.id !== data.pending.offer.id || selected.version !== data.pending.offer.version)))
+  const replacing = replacesOrder(data.pending, action)
   const renewing = current && current.offer.id === selected?.id
   const title = selected ? (renewing ? 'Renew ' : '') + selected.name + (renewing ? '?' : ' checkout') :
     action.type === 'discard' ? 'Cancel checkout?' : 'Switch to Free?'
@@ -91,21 +90,16 @@ export function Billing({ user }: { user: Account }) {
   const grant = current?.orderId
   const previous = useRef(data)
   const chosen = matchPlan(data?.catalog, params.get('select'))
-  const site = params.get('site')
-  const runId = params.get('run')
-  const validId = /^[a-f0-9]{24}$/
-  const report = site && validId.test(site) && runId && validId.test(runId)
-    ? '/websites/' + site + '?panel=ai&run=' + runId : null
+  const report = reportPath(params)
 
   // React both to synchronous verification and a later confirmation from the status poll.
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!data) return
     const before = previous.current
     if (before === data) return
     previous.current = data
-    const paid = before && current && current.orderId !== before.membership?.orderId
-    const downgraded = before?.membership && !current && data.plan === 'Free'
-    if (!paid && !downgraded && data.plan === user.plan) return
+    const target = afterBilling(before, data, report)
+    if (!target && data.plan === user.plan) return
     if (client.getQueryData<Account>(sessionKey)?.id !== user.id) return
     void client.cancelQueries({ queryKey: sessionKey })
     client.setQueryData<Account | null>(sessionKey, old => old?.id === user.id
@@ -114,8 +108,8 @@ export function Billing({ user }: { user: Account }) {
     client.removeQueries({ queryKey: ['websites', user.id] })
     void client.invalidateQueries({ queryKey: ['admin', user.id] })
     void client.invalidateQueries({ queryKey: sessionKey })
-    if (paid || downgraded) {
-      navigate(report && current?.offer.ai ? report : '/dashboard', {
+    if (target) {
+      navigate(target, {
         replace: true,
         state: { owner: user.id, planUpdate: data.plan, end: current && date(current.endsAt),
           draft: location.state?.owner === user.id ? location.state.draft : undefined },
@@ -131,9 +125,7 @@ export function Billing({ user }: { user: Account }) {
     setNotice('')
     try {
       await client.cancelQueries({ queryKey: key })
-      const replacing = pending && (action.type === 'cancel' || (action.type === 'checkout' &&
-        (pending.offer.id !== action.offer.id || pending.offer.version !== action.offer.version)))
-      if (replacing) {
+      if (pending && replacesOrder(pending, action)) {
         const checked = billingView.parse((await send({ type: 'discard', orderId: pending.orderId })).data)
         client.setQueryData(key, checked)
         // A capture can win the race against cancellation. Never open a second payment then.
@@ -191,6 +183,8 @@ export function Billing({ user }: { user: Account }) {
           <div className="billing-links">
             {pending && <button className="text-button" disabled={blocked} onClick={() => run({ type: 'refresh', orderId: pending.orderId })}>
               <Icon name="reset" size={16} />Refresh status</button>}
+            {location.state?.draft && location.state.owner === user.id &&
+              <Link to="/dashboard" state={location.state}><Icon name="back" size={16} />Back to website</Link>}
             {report && <Link to={report}><Icon name="back" size={16} />Back to report</Link>}
             <Link to="/plans">Plan finder <Icon name="arrow" size={16} /></Link>
           </div>

@@ -56,7 +56,7 @@ function Editor({ row, close, submit }: {
       {builtin && <p className="replacement">Only the monthly price is editable. Create a new plan to change limits or features.</p>}
       <form noValidate onSubmit={save}>
         <div className="plan-fields">
-          <label>Plan name<input name="name" required minLength={2} maxLength={30} readOnly={builtin}
+          <label>Plan name<input name="name" required minLength={2} maxLength={30} readOnly={builtin} tabIndex={builtin ? -1 : undefined}
             placeholder="Studio" defaultValue={row?.name} /></label>
           <label>Monthly price (₹)<input name="rupees" type="number" min="1" max="100000" step="0.01"
             inputMode="decimal" placeholder="349" required defaultValue={row ? row.amount / 100 : ''} /></label>

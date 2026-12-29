@@ -129,8 +129,16 @@ A worker sweep and authenticated account reads handle expiry. A repair marker al
 
 The local simulator uses the same stored orders and entitlement logic. It is available only on a loopback origin in development when all Razorpay settings are empty. The automated suite uses signed payment fixtures.
 
+## Dashboard and checkout flow
+
+The dashboard joins the two newest runs per website using the owner, website and descending run ID index. One pending run can coexist with the last finished result. The projection excludes full reports and AI content. A failed audit has a time and no score. Replacing a website hides results from its previous public address while preserving report history.
+
+Checkout completion is detected by a change in the verified membership order ID. This handles renewals where the plan name stays the same. The client updates the active account's plan, expiry and limits, clears stale audit access and refreshes the session. Ordinary upgrades return to the dashboard. An upgrade from AI fixes reopens that exact report when the new plan includes AI. Opening Billing with an existing purchase never counts as a fresh payment.
+
 ## Local browser checks
 
 On 29 December 2026 a temporary admin created Studio at ₹369.50. Razorpay Test Mode displayed the matching amount for the 36,950-paise order. Selecting success at the mock bank returned a verified checkout to FlowPilot. The API read the captured payment, switched the test account from Free to Studio and set the expiry to 29 January 2027. The account and plan lived in a temporary test database. Public webhook delivery remains a separate hosted check.
 
 The compiled React application ran against Express and a temporary MongoDB database in Chrome. A test admin changed Pro pricing, created a custom Studio plan, and hid it after a purchase. The review included checkout failure, retry, manual renewal, plan switch and cancellation. The viewport checks covered 11 widths from 320 to 1920 pixels. Account creation, password reset, site editing, pause rollback, audit results, AI fixes and member disablement were also exercised.
+
+Additional Chrome checks used temporary accounts and the local billing simulator. A delayed confirmation updated the dashboard without a reload. The report chooser loaded an older page by keyboard and pointer, and an upgrade from a historical report returned to the same run. Tests also covered the website draft after an upgrade, plan labels after reload, long custom plan names and the mobile account menu.

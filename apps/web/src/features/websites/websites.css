@@ -1,5 +1,5 @@
 .sites-hero p a { color:var(--pine); font-weight:650; }
-.sites-hero p span::after { content:' · '; }
+.sites-hero p span:has(+ a)::after { content:' · '; }
 .sites-hero a:hover, .site-identity a:hover span { text-decoration:underline; text-underline-offset:4px; }
 .site-panel { padding:clamp(28px,5dvh,66px) var(--gutter); border-top:1px solid var(--line); }
 .site-heading, .site-actions, .site-row :is(a,button), .site-identity, .site-frequency {
@@ -89,7 +89,7 @@
   .site-row .site-actions { justify-content:space-between; gap:6px; }
   .site-row .site-toggle { min-width:94px; padding-inline:8px; }
   .site-row .site-actions button { gap:5px; }
-  .sites-hero p span::after { content:none; }
+  .sites-hero p span:has(+ a)::after { content:none; }
   .sites-hero p a { display:block; width:fit-content; }
   .site-editor .options label { font-size:13px; gap:3px; padding-inline:3px; }
   .site-editor .options svg { width:12px; }
