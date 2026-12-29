@@ -1,4 +1,8 @@
 import { useEffect, useState } from 'react'
+import { Link, useSearchParams } from 'react-router'
+import { RunPicker, when } from './RunPicker.tsx'
+import { useCatalog } from '../plans/catalog.ts'
+import { price } from '../billing/price.ts'
 import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query'
 import { history, runDetail, type Report, type RunSummary, type Sample, type Suggestions } from '@flowpilot/shared/audits'
 import type { Account } from '@flowpilot/shared/accounts'
@@ -9,8 +13,6 @@ import { refreshAfter, timeLabel } from './timing.ts'
 import { Fixes } from './Fixes.tsx'
 import './audits.css'
 
-const date = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })
-const when = (iso: string) => date.format(new Date(iso))
 const working = (run?: RunSummary) => run?.status === 'queued' || run?.status === 'running'
 const pathOf = (address: string) => new URL(address).pathname
 
@@ -23,6 +25,7 @@ function PageMeasurements({ report }: { report: Report }) {
         <span>{Math.ceil(page.bytes / 1024)} KiB</span><Icon name="chevron" />
       </summary>
       <dl>
+        <div><dt>Address</dt><dd>{page.url}</dd></div>
         <div><dt>Title</dt><dd>{page.title || 'Missing'}</dd></div>
         <div><dt>Meta description</dt><dd>{page.description || 'Missing'}</dd></div>
         <div><dt>Headings</dt><dd className="heading-counts">{page.headings.map((count, i) =>
@@ -44,7 +47,7 @@ const pageSpeedSample = [
 function PageSpeedPreview() {
   return (
     <details className="vitals-preview">
-      <summary>PageSpeed Insights <span>Sample only</span><Icon name="chevron" /></summary>
+      <summary>PageSpeed Insights <span>Static demo · Not measured</span><Icon name="chevron" /></summary>
       <p>These example Core Web Vitals are the same for every site. They do not affect your score.</p>
       <dl>
         {pageSpeedSample.map(([name, value]) => <div key={name}><dt>{name}</dt><dd>{value}</dd></div>)}
@@ -62,9 +65,33 @@ function CrawlCheck({ item, title }: { item: Sample; title: string }) {
 
 const panels = ['Findings', 'AI fixes', 'Pages', 'Crawl checks'] as const
 
-function Results({ report, ai, request }: { report: Report; ai: Suggestions | null; request: () => Promise<void> }) {
-  const [chosen, setPanel] = useState<typeof panels[number]>(ai?.status === 'ready' && ai.items.length ? 'AI fixes' : 'Findings')
-  const panel = chosen === 'AI fixes' && !ai ? 'Findings' : chosen
+function Upgrade({ siteId, runId }: { siteId: string; runId: string }) {
+  const catalog = useCatalog()
+  const suggested = catalog.data?.find(offer => offer.ai)
+  const query = new URLSearchParams({ site: siteId, run: runId })
+  if (suggested) query.set('select', suggested.id)
+  return <div className="ai-preview">
+    <div><h3>Turn findings into fixes</h3>
+      <p>Get a prioritized action and a way to verify each fix. You’ll return to this audit after upgrading.</p>
+    </div>
+    <Link className="primary" to={'/billing?' + query}>
+      {suggested ? 'Review ' + suggested.name + ' · ' + price(suggested.amount) + '/mo' : 'Explore AI plans'} <Icon name="arrow" size={17} />
+    </Link>
+  </div>
+}
+
+function Results({ report, ai, request, siteId, runId }: {
+  report: Report; ai: Suggestions | null; request: () => Promise<void>; siteId: string; runId: string
+}) {
+  const [params, setParams] = useSearchParams()
+  const [panel, setPanel] = useState<typeof panels[number]>(params.get('panel') === 'ai' ? 'AI fixes' : 'Findings')
+  function show(name: typeof panels[number]) {
+    setPanel(name)
+    if (params.has('panel') && name !== 'AI fixes') {
+      params.delete('panel')
+      setParams(params, { replace: true })
+    }
+  }
   const counts = { Findings: report.issues.length, Pages: report.pages.length,
     'AI fixes': ai?.items.length || undefined, 'Crawl checks': undefined }
   return (
@@ -72,19 +99,21 @@ function Results({ report, ai, request }: { report: Report; ai: Suggestions | nu
       <section className="audit-metrics" aria-label="Category scores">
         {report.categories.map(category => (
           <div key={category.name} title={category.total ? category.passed + ' of ' + category.total + ' checks passed' : 'No applicable checks'}>
-            <div className="metric-label"><span>{category.name}</span><strong>{category.score ?? '—'}</strong></div>
+            <div className="metric-label"><span>{category.name}</span><strong>{category.score ?? 'N/A'}</strong></div>
             <div className="metric-line">
               {category.score !== null && <span style={{ width: category.score + '%' }} />}
             </div>
+            <p className="metric-note">{category.total ? category.passed + ' of ' + category.total + ' checks passed'
+              : 'No applicable checks · excluded from score'}</p>
           </div>
         ))}
       </section>
       <section className="audit-results" aria-label="Report details">
-        <div className={'audit-switch' + (ai ? ' has-fixes' : '')}>
-          {panels.filter(name => name !== 'AI fixes' || ai).map(name => (
-            <button key={name} aria-pressed={name === panel} onClick={() => setPanel(name)}>
+        <div className="audit-switch has-fixes">
+          {panels.map(name => (
+            <button key={name} aria-pressed={name === panel} onClick={() => show(name)}>
               {name === 'AI fixes' && (ai?.status === 'queued' || ai?.status === 'running'
-                ? <i className="site-progress" aria-hidden="true" /> : <Icon name="feather" size={16} />)}
+                ? <i className="site-progress" aria-hidden="true" /> : <Icon name={ai ? 'feather' : 'lock'} size={16} />)}
               {name}{counts[name] !== undefined &&
                 <span className={name === 'AI fixes' ? 'fix-count' : undefined}>{counts[name]}</span>}
             </button>
@@ -95,6 +124,7 @@ function Results({ report, ai, request }: { report: Report; ai: Suggestions | nu
             ai.status === 'queued' || ai.status === 'running' ? 'Preparing AI fixes' : ''}
         </span>}
         <div key={panel} className="audit-list">
+          {panel === 'AI fixes' && !ai && <Upgrade siteId={siteId} runId={runId} />}
           {panel === 'AI fixes' && ai && <Fixes report={report} ai={ai} request={request} />}
           {panel === 'Findings' && (report.issues.length ? <ol>
             {report.issues.map(issue => <li key={issue.id} className="audit-finding">
@@ -110,6 +140,7 @@ function Results({ report, ai, request }: { report: Report; ai: Suggestions | nu
             <PageSpeedPreview />
           </>}
           {panel === 'Crawl checks' && <ul>
+            <li className="audit-note">Robots.txt tells crawlers where they can go. A sitemap helps them find pages. Internal links should open without errors.</li>
             <CrawlCheck title="Robots policy" item={report.robots} />
             <CrawlCheck title="Sitemap" item={report.sitemap} />
             {report.links.map(link => <CrawlCheck key={link.url} title="Internal link" item={link} />)}
@@ -127,7 +158,10 @@ function ErrorMessage({ error, retry }: { error: Error; retry: () => void }) {
 
 export function AuditPage({ userId, siteId, plan }: { userId: string; siteId: string; plan: Account['plan'] }) {
   const client = useQueryClient()
-  const [selected, setSelected] = useState('')
+  const [params, setParams] = useSearchParams()
+  const requested = params.get('run') ?? ''
+  const selected = /^[a-f0-9]{24}$/.test(requested) ? requested : ''
+  const setSelected = (id: string) => setParams(id ? { run: id } : {}, { replace: true })
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const root = 'websites/' + encodeURIComponent(siteId) + '/runs'
@@ -162,11 +196,13 @@ export function AuditPage({ userId, siteId, plan }: { userId: string; siteId: st
   const site = list.data?.pages[0]
   const rows = list.data?.pages.flatMap(page => page.runs) ?? []
   const latest = rows[0]
-  const run = rows.find(item => item.id === selected) ?? latest
+  const summary = selected ? rows.find(item => item.id === selected) : latest
+  // An upgrade may return to a run older than the first history page.
+  const detailId = selected || latest?.id
   const detail = useQuery({
-    queryKey: [...key, run?.id, plan],
-    enabled: run?.status === 'completed',
-    queryFn: async () => runDetail.parse((await send('/' + run.id)).data),
+    queryKey: [...key, detailId, plan],
+    enabled: !!site && (summary?.status === 'completed' || (!!selected && !summary)),
+    queryFn: async () => runDetail.parse((await send('/' + detailId)).data),
     refetchInterval: query => {
       const ai = query.state.data?.suggestions
       if (ai?.status !== 'queued' && ai?.status !== 'running') return false
@@ -174,8 +210,9 @@ export function AuditPage({ userId, siteId, plan }: { userId: string; siteId: st
     },
     staleTime: 15_000, retry: 1,
   })
+  const run = summary ?? detail.data
   async function requestFixes() {
-    await send('/' + run.id + '/suggestions', {})
+    await send('/' + detailId + '/suggestions', {})
     await detail.refetch({ throwOnError: true })
   }
   const [now, setNow] = useState(() => Date.now())
@@ -210,33 +247,30 @@ export function AuditPage({ userId, siteId, plan }: { userId: string; siteId: st
       <section className="hero audit-hero">
         <Lake />
         <div className="verdict" role="status">
+          <Link className="crumb" to="/dashboard"><Icon name="back" size={16} />Dashboard</Link>
           <h2>{new URL(run?.url ?? site.url).host}</h2>
           <div className={'name' + (typeof label === 'string' ? ' run-state' : '')} key={label}>
             {label}{run?.score != null && <small>/ 100</small>}
           </div>
-          <p>{run?.score != null ? 'Overall audit score' : working(run) ? 'You can leave this page.' : 'Website audit'}</p>
+          <p>{run?.score != null ? data ? data.issues.length + (data.issues.length === 1 ? ' finding' : ' findings') +
+            ' · ' + data.pages.length + (data.pages.length === 1 ? ' page' : ' pages') : 'Overall audit score' :
+            working(run) ? 'Results appear here automatically.' : 'Website audit'}</p>
         </div>
       </section>
       <div className="run-bar">
-        {run && <div className="run-picker">
-          <label htmlFor="history"><Icon name="clock" /> Run history</label>
-          <select id="history" value={run.id} onChange={event => setSelected(event.target.value)}>
-            {rows.map(item => <option key={item.id} value={item.id}>
-              {when(item.createdAt)} · {item.score !== null ? item.score + '/100' : item.retryAt ? 'retry pending' : item.status}
-            </option>)}
-          </select>
-          {list.hasNextPage && <button className="text-button" disabled={list.isFetchingNextPage}
-            onClick={() => list.fetchNextPage()}>Load older runs</button>}
-        </div>}
+        {run && <RunPicker rows={summary ? rows : [...rows, run]} run={run} select={setSelected}
+          more={list.hasNextPage} loading={list.isFetchingNextPage} load={() => void list.fetchNextPage()} />}
+        {selected && latest && selected !== latest.id &&
+          <button className="text-button" onClick={() => setSelected('')}>View latest</button>}
         <div className="run-action">
-          {site.paused ? 'Schedule paused' : latest?.retryAt ?
+          <div className="due-hint" role="status">{site.paused ? 'Schedule paused' : latest?.retryAt ?
             <><Icon name="clock" size={16} /><time dateTime={latest.retryAt}>Retry at {timeLabel(latest.retryAt)}</time></> :
             working(latest) ? <><span className="site-progress" /> {latest.status === 'queued' ? 'Audit queued' :
               latest.attempts > 1 ? 'Attempt ' + latest.attempts + ' in progress' : 'Audit in progress'}</> :
-            due > now ? <time dateTime={site.nextRunAt}>Next audit {when(site.nextRunAt)}</time> :
-              <button className="primary" onClick={request} disabled={busy}>
-                {busy ? 'Queuing…' : 'Run audit'}<Icon name="arrow" />
-              </button>}
+            due > now ? <time dateTime={site.nextRunAt}>Next audit {when(site.nextRunAt)}</time> : 'Ready to run'}</div>
+          <button className="primary" onClick={request} disabled={busy || site.paused || working(latest) || due > now}>
+            {busy ? 'Queuing…' : 'Run audit'}<Icon name="arrow" size={16} />
+          </button>
         </div>
       </div>
       {run && !working(run) && run.url !== site.url && (
@@ -256,7 +290,7 @@ export function AuditPage({ userId, siteId, plan }: { userId: string; siteId: st
         </details> : <p className="audit-note">{run.attempts} attempts</p>)}
       {run?.status === 'completed' && detail.isPending && <p className="audit-note" role="status">Loading report…</p>}
       {detail.isError && <ErrorMessage error={detail.error} retry={() => detail.refetch()} />}
-      {data && <Results report={data} key={run.id} ai={detail.data?.suggestions ?? null} request={requestFixes} />}
+      {data && run && <Results siteId={siteId} runId={run.id} report={data} key={run.id} ai={detail.data?.suggestions ?? null} request={requestFixes} />}
     </>
   )
 }

@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
-import { Link } from 'react-router'
+import { Link, useLocation, useNavigate } from 'react-router'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import type { Account } from '@flowpilot/shared/accounts'
 import { accessPlan, schedules, supportsSchedule, type Plan, type Interval } from '@flowpilot/shared/plans'
 import { website, type WebsiteInfo, type WebsiteInput } from '@flowpilot/shared/websites'
+import { useCatalog } from '../plans/catalog.ts'
 import { Icon } from '../../components/Icon.tsx'
 import { Lake } from '../../components/Lake.tsx'
 import { api, ApiError, getSession, sessionKey } from '../auth/api.ts'
@@ -12,15 +13,34 @@ import './websites.css'
 
 type EditorProps = {
   site?: WebsiteInfo
+  owner: string
+  draft?: WebsiteInput
+  count: number
   plan: Plan
   saving: boolean
   cancel?: () => void
   save: (data: WebsiteInput) => void
 }
 
-function SiteEditor({ site, plan, saving, cancel, save }: EditorProps) {
-  const [url, setUrl] = useState(site?.url ?? '')
-  const [minutes, setMinutes] = useState<Interval>(site?.intervalMinutes ?? 1440)
+function looksPublic(input: string) {
+  if (!input || /[\s\\]/.test(input) || /^[/?#]/.test(input)) return false
+  try {
+    const url = new URL(input.includes('://') ? input : 'https://' + input)
+    const host = url.hostname.replace(/\.$/, '')
+    return ['https:', 'http:'].includes(url.protocol) && !url.username && !url.password && !url.port &&
+      host.includes('.') && !/\.(localhost|local|internal|home|lan|onion|\d+)$/i.test(host) &&
+      host.split('.').every(part => /^[a-z\d]([a-z\d-]{0,61}[a-z\d])?$/.test(part))
+  } catch {
+    return false
+  }
+}
+
+function SiteEditor({ site, owner, draft, count, plan, saving, cancel, save }: EditorProps) {
+  const catalog = useCatalog()
+  const [url, setUrl] = useState(draft?.url ?? site?.url ?? '')
+  const initial = draft?.intervalMinutes ?? site?.intervalMinutes ?? 1440
+  const [minutes, setMinutes] = useState<Interval>(supportsSchedule(plan, initial) ? initial : 1440)
+  const [invalid, setInvalid] = useState(false)
   const address = useRef<HTMLInputElement>(null)
   const openedByUser = Boolean(cancel)
   useEffect(() => {
@@ -29,28 +49,44 @@ function SiteEditor({ site, plan, saving, cancel, save }: EditorProps) {
   const unchanged = site?.url === url.trim() && site.intervalMinutes === minutes
   function submit(event: FormEvent) {
     event.preventDefault()
-    if (!saving && !unchanged && url.trim()) save({ url: url.trim(), intervalMinutes: minutes })
+    if (!looksPublic(url.trim())) {
+      setInvalid(true)
+      address.current?.focus()
+      return
+    }
+    if (!saving && !unchanged) save({ url: url.trim(), intervalMinutes: minutes })
   }
 
   return (
-    <form className="site-editor" onSubmit={submit} aria-busy={saving}>
+    <form noValidate className="site-editor" onSubmit={submit} aria-busy={saving}>
       <div>
         <label className="field" htmlFor="website"><Icon name="globe" /> Website URL</label>
         <input id="website" ref={address} required type="text" inputMode="url" autoCapitalize="none"
-          autoComplete="url" spellCheck={false} placeholder="Enter a public web address" value={url}
-          onChange={event => setUrl(event.target.value)} disabled={saving} maxLength={2048} />
+          autoComplete="url" spellCheck={false} placeholder="example.com or https://example.com" value={url}
+          aria-invalid={invalid} aria-describedby={invalid ? 'url-error' : undefined}
+          onChange={event => { setUrl(event.target.value); setInvalid(false) }} disabled={saving} maxLength={2048} />
       </div>
       <fieldset disabled={saving}>
         <legend className="field"><Icon name="clock" /> Audit interval</legend>
         <div className="options">
           {schedules.map(schedule => {
             const locked = !supportsSchedule(plan, schedule.minutes)
+            if (locked) {
+              const suggestion = catalog.data?.find(item => supportsSchedule(item, schedule.minutes) &&
+                (!item.siteLimit || item.siteLimit >= count) && (!plan.ai || item.ai))
+              return <Link className="locked" key={schedule.minutes}
+                to={suggestion ? '/billing?select=' + suggestion.id : '/billing'}
+                state={{ owner, draft: { url, intervalMinutes: schedule.minutes, siteId: site?.id } }}
+                aria-label={schedule.label + ' · Upgrade' + (suggestion ? ' to ' + suggestion.name : '')}
+                onClick={e => { if (saving) e.preventDefault() }}>
+                {schedule.label}
+                <small><Icon name="lock" size={12} />{suggestion?.name ?? 'Upgrade'}</small>
+              </Link>
+            }
             return (
-              <label key={schedule.minutes} className={locked ? 'locked' : ''}
-                title={locked ? 'Choose a plan with faster audits' : undefined}>
+              <label key={schedule.minutes}>
                 <input type="radio" className="sr-only" name="interval" value={schedule.minutes}
-                  checked={minutes === schedule.minutes} disabled={locked} onChange={() => setMinutes(schedule.minutes)} />
-                {locked && <Icon name="lock" size={14} />}
+                  checked={minutes === schedule.minutes} onChange={() => setMinutes(schedule.minutes)} />
                 {schedule.label}
               </label>
             )
@@ -64,6 +100,7 @@ function SiteEditor({ site, plan, saving, cancel, save }: EditorProps) {
           {saving ? 'Saving…' : site ? 'Save changes' : 'Add website'}
         </button>
       </div>
+      {invalid && <p role="alert" id="url-error" className="form-error">Enter a public domain like example.com, without a login or custom port.</p>}
     </form>
   )
 }
@@ -85,14 +122,15 @@ function SiteRow({ site, locked, pending, edit, toggle }: {
           <a href={site.url} target="_blank" rel="noreferrer" title={site.url}>
             <span>{label}</span><Icon name="external" size={14} />
           </a>
-          <p>Verified <time dateTime={site.verifiedAt} title={verified.toLocaleString()}>
+          <p>URL reachable · <time dateTime={site.verifiedAt} title={verified.toLocaleString()}>
             {verified.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}
           </time></p>
         </div>
       </div>
       <div className="site-frequency">
         <Icon name="clock" size={17} /> {frequency}
-        {paused ? <span>{site.pausedByPlan ? 'Paused by plan' : 'Paused'}</span> :
+        {paused ? <span title={site.pausedByPlan ? 'Check your website limit and edit the interval before resuming.' : undefined}>
+          {site.pausedByPlan ? 'Paused by plan' : 'Paused'}</span> :
           <small>
             {site.retryAt ? <time dateTime={site.retryAt}>Retry at {timeLabel(site.retryAt)}</time> :
               site.active ? <span className="active-run">{site.active === 'running' ? 'Checking…' : 'Queued'}</span> :
@@ -100,7 +138,7 @@ function SiteRow({ site, locked, pending, edit, toggle }: {
           </small>}
       </div>
       <div className="site-actions">
-        <Link className="report-link" to={'/websites/' + site.id}>Report <Icon name="arrow" size={16} /></Link>
+        <Link className="report-link" to={'/websites/' + site.id}>View report <Icon name="arrow" size={16} /></Link>
         <button type="button" className="text-button" onClick={edit} disabled={locked}>
           <Icon name="edit" size={16} /> Edit
         </button>
@@ -115,6 +153,11 @@ function SiteRow({ site, locked, pending, edit, toggle }: {
 
 export function Websites({ user }: { user: Account }) {
   const plan = accessPlan(user)
+  const location = useLocation()
+  const navigate = useNavigate()
+  const [draft, setDraft] = useState(() => location.state?.owner === user.id ? location.state.draft : null)
+  const [added, setAdded] = useState('')
+  const [notice, setNotice] = useState('')
   const client = useQueryClient()
   const queryKey = ['websites', user.id]
   const [editor, setEditor] = useState<WebsiteInfo | 'new' | null>(null)
@@ -152,16 +195,27 @@ export function Websites({ user }: { user: Account }) {
   const used = plan.siteLimit === null ? count + ' added' : count > plan.siteLimit
     ? (sites.data?.filter(site => !site.paused).length ?? 0) + ' of ' + plan.siteLimit + ' active'
     : count + ' of ' + plan.siteLimit + ' used'
-  const editing = editor && editor !== 'new' ? editor : undefined
-  const showForm = empty || editor !== null
+  const editing = editor && editor !== 'new' ? editor :
+    draft?.siteId ? sites.data?.find(site => site.id === draft.siteId) : undefined
+  const showForm = empty || editor !== null || !!editing || (!!draft && !full && !draft.siteId)
+  function clearDraft() {
+    if (!draft) return
+    setDraft(null)
+    if (location.state?.draft) navigate('/dashboard', { replace: true, state: null })
+  }
 
   function open(next: typeof editor) {
     setError('')
+    clearDraft()
+    setNotice('')
+    setAdded('')
     setEditor(next)
   }
 
   async function save(input: WebsiteInput | { paused: boolean }, site?: WebsiteInfo) {
     if (pending) return
+    setAdded('')
+    setNotice('')
     setPending('paused' in input && site ? site.id : 'form')
     setError('')
     try {
@@ -173,6 +227,9 @@ export function Websites({ user }: { user: Account }) {
       client.setQueryData<WebsiteInfo[]>(queryKey, (old = []) =>
         site ? old.map(row => row.id === site.id ? saved : row) : [...old, saved])
       setEditor(null)
+      clearDraft()
+      if (!site) setAdded(saved.id)
+      else setNotice('paused' in input ? (saved.paused ? 'Schedule paused.' : 'Schedule resumed.') : 'Website updated.')
     } catch (error) {
       if (error instanceof ApiError && ['SITE_CHANGED', 'SITE_NOT_FOUND', 'SITE_LIMIT', 'ACCOUNT_CHANGED'].includes(error.code)) {
         setEditor(null)
@@ -193,7 +250,7 @@ export function Websites({ user }: { user: Account }) {
           <div className="name">Websites</div>
           <p>
             {sites.data && <span>{used}</span>}
-            <Link to="/plans">Compare plans</Link>
+            <Link to="/billing">{full ? 'Upgrade plan' : 'Manage plan'}</Link>
           </p>
         </div>
       </section>
@@ -203,20 +260,34 @@ export function Websites({ user }: { user: Account }) {
           <button className="text-button" onClick={() => sites.refetch()}>Try again</button></div>}
         {sites.data && <>
           <div className="site-heading">
-            <h2>{editing ? 'Edit website' : empty ? 'Add your first website' : editor ? 'Add website' : 'Audit schedules'}</h2>
+            <h2>{editing ? 'Edit website' : empty ? 'Add your first website' : showForm ? 'Add website' : 'Audit schedules'}</h2>
             {!showForm && !full && <button className="primary" onClick={() => open('new')} disabled={!!pending}>
               <Icon name="plus" /> Add website
             </button>}
           </div>
-          {showForm && <SiteEditor key={editing?.id ?? 'new'} site={editing} plan={plan}
+          {empty && <ol className="first-steps">
+            <li>Add a public URL</li><li>First audit starts automatically</li><li>Open the report for your score and fixes</li>
+          </ol>}
+          {full && !showForm && !added && <div className="limit-message">
+            <span>{plan.name} includes {plan.siteLimit} {plan.siteLimit === 1 ? 'website' : 'websites'}. Edit a URL to replace a site. Pausing keeps its slot.</span>
+            <Link to="/billing">Upgrade for more <Icon name="arrow" size={15} /></Link>
+          </div>}
+          {showForm && <SiteEditor key={editing?.id ?? 'new'} site={editing} plan={plan} owner={user.id}
+            draft={draft} count={editing ? count : count + 1}
             saving={pending === 'form'} cancel={empty ? undefined : () => open(null)}
             save={input => save(input, editing)} />}
           <span className="sr-only" role="status">
             {pending === 'form' ? 'Saving website' : pending ? 'Updating schedule' : ''}
           </span>
+          {added && <div className="saved-site" role="status">
+            <Icon name="check" /><span>Website added. Your first audit is on its way.</span>
+            <Link to={'/websites/' + added}>Open live report <Icon name="arrow" size={16} /></Link>
+          </div>}
+          {notice && <p className="field-hint" role="status">{notice}</p>}
+          {sites.data.some(row => row.pausedByPlan) && <p className="field-hint">For sites paused by your plan, choose a supported interval and free an active slot before resuming.</p>}
           {error && <p role="alert" className="form-error">{error}</p>}
           {!empty && <ul className="site-list">
-            {sites.data.map(site => <SiteRow key={site.id} site={site} locked={!!pending || !!editor}
+            {sites.data.map(site => <SiteRow key={site.id} site={site} locked={!!pending || showForm}
               pending={pending === site.id} edit={() => open(site)}
               toggle={() => save({ paused: !site.paused }, site)} />)}
           </ul>}

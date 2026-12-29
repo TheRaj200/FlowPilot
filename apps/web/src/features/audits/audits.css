@@ -3,15 +3,11 @@
 .audit-hero .name { display:flex; align-items:baseline; gap:13px; }
 .audit-hero .name small { color:var(--muted); font:550 21px/1 "Hanken Grotesk Variable",sans-serif; letter-spacing:-.04em; }
 .audit-hero .run-state { font-size:clamp(38px,5vw,72px); }
-.run-bar, .run-picker, .run-picker label, .run-action, .metric-label, .audit-switch, .audit-switch button,
+.run-bar, .run-picker, .run-action, .metric-label, .audit-switch, .audit-switch button,
 .audit-finding a, .crawl-check { display:flex; align-items:center; gap:8px; }
 .run-bar { border-block:1px solid var(--line); padding:14px var(--gutter); justify-content:space-between; flex-wrap:wrap; gap:12px; }
 .run-picker { gap:16px; flex-wrap:wrap; }
-.run-picker label { font-weight:660; font-size:15px; }
-.run-picker select {
-  cursor:pointer; background:var(--wash); padding:0 10px; border-radius:9px;
-  border:1px solid var(--line); font-size:14px; height:43px; color:var(--ink); max-width:100%;
-}
+
 .run-action { font-size:14px; color:var(--muted); }
 .attempts { padding:4px var(--gutter); font-size:14px; color:var(--muted); border-bottom:1px solid var(--line); }
 .attempts summary { display:flex; align-items:center; gap:8px; cursor:pointer; min-height:40px; }
@@ -79,7 +75,6 @@
   .audit-hero .run-state { font-size:clamp(31px,8.7vw,46px); }
   .audit-hero .name small { font-size:16px; }
   .run-picker { gap:8px; }
-  .run-picker select { font-size:13px; }
   .audit-metrics { gap:16px 20px; padding-block:20px; }
   .metric-label { font-size:14px; }
   .metric-label strong { font-size:18px; }

@@ -1,27 +1,27 @@
 import { useState } from 'react'
-import { useQuery } from '@tanstack/react-query'
-import { Link } from 'react-router'
+import { planDestination, useCatalog } from './catalog.ts'
+import { Link, Navigate } from 'react-router'
 import { useSession } from '../auth/api.ts'
-import { offer, type Offer } from '@flowpilot/shared/billing'
+import type { Offer } from '@flowpilot/shared/billing'
 import { price } from '../billing/price.ts'
-import { schedules, supports, type Interval } from '@flowpilot/shared/plans'
+import { accessPlan, schedules, supports, type Interval, type Plan } from '@flowpilot/shared/plans'
 import { Header } from '../../components/Header.tsx'
 import { Icon } from '../../components/Icon.tsx'
 import { Lake } from '../../components/Lake.tsx'
 
-async function getPlans(signal: AbortSignal) {
-  const response = await fetch('/api/v1/plans', { signal })
-  if (!response.ok) throw new Error('Cannot load plans')
-  const { data } = await response.json()
-  return offer.array().min(1).parse(data)
+function PlanAction({ item, current, main }: { item: Offer; current?: string; main?: boolean }) {
+  const label = current === item.name ? 'Dashboard' : item.amount ? 'Choose ' + item.name : current ? 'Review Free' : 'Start free'
+  return <Link className={main ? 'primary' : 'plan-action'} to={planDestination(item, current)}>
+    {label} <Icon name="arrow" size={16} />
+  </Link>
 }
 
-function PlanTable({ catalog, active }: { catalog: Offer[]; active: Offer }) {
+function PlanTable({ catalog, active, current }: { catalog: Offer[]; active?: Offer; current?: string }) {
   return (
     <table>
-      <caption className="sr-only">Plan limits. {active.name} is the recommended plan.</caption>
+      <caption className="sr-only">Plan limits. {active && active.name + ' is the recommended plan.'}</caption>
       <thead>
-        <tr><th>Plan</th><th>Monthly price</th><th>Websites</th><th>Fastest audit</th><th>AI fixes</th><th>Queue</th></tr>
+        <tr><th>Plan</th><th>Monthly price</th><th>Websites</th><th>Fastest audit</th><th>AI fixes</th><th>Queue</th><th><span className="sr-only">Choose a plan</span></th></tr>
       </thead>
       <tbody>
         {catalog.map(plan => (
@@ -37,6 +37,7 @@ function PlanTable({ catalog, active }: { catalog: Offer[]; active: Offer }) {
             <td data-label="Fastest audit">{schedules.find(s => s.minutes === plan.minInterval)?.label}</td>
             <td data-label="AI fixes">{plan.ai ? 'Included' : 'No'}</td>
             <td data-label="Queue">{plan.priority ? 'Priority' : 'Standard'}</td>
+            <td><PlanAction item={plan} current={current} /></td>
           </tr>
         ))}
       </tbody>
@@ -44,10 +45,11 @@ function PlanTable({ catalog, active }: { catalog: Offer[]; active: Offer }) {
   )
 }
 
-function Finder({ catalog }: { catalog: Offer[] }) {
+function Finder({ catalog, home, plan }: { catalog: Offer[]; home: boolean; plan?: Plan }) {
+  const current = plan?.name
   const [count, setCount] = useState('1')
-  const [minutes, setMinutes] = useState<Interval>(1440)
-  const [ai, setAi] = useState(false)
+  const [minutes, setMinutes] = useState<Interval>(plan?.minInterval ?? 1440)
+  const [ai, setAi] = useState(plan?.ai ?? false)
   const sites = Number(count)
   const valid = Number.isSafeInteger(sites) && sites > 0
   const match = catalog.find(plan => supports(plan, { sites, minutes, ai }))
@@ -61,12 +63,23 @@ function Finder({ catalog }: { catalog: Offer[] }) {
 
   return (
     <>
-      <section className="hero">
+      {home && <section className="hero intro">
         <Lake />
+        <div>
+          <h1>Know what to fix<br />on your website.</h1>
+          <p>Schedule website audits, track your score and get practical fixes for SEO and accessibility.</p>
+          <div className="intro-actions"><Link to="/signup" className="primary">Start free <Icon name="arrow" /></Link>
+            <a href="#finder">Find a plan <Icon name="chevron" size={16} /></a>
+          </div>
+        </div>
+      </section>}
+      <section className={home ? 'quick-match' : 'hero plan-hero'} id="finder">
+        {!home && <Lake />}
         <div className="verdict" aria-live="polite" aria-atomic="true">
-          <h2>Recommended plan</h2>
+          <h2>{match?.name === current && current ? 'Your plan fits' : 'Recommended plan'}</h2>
           <div className={'name' + ((match?.name.length ?? 0) > 10 ? ' long-name' : '')} key={match?.name}>{match?.name ?? '—'}</div>
-          <p>{match ? `${sites.toLocaleString('en-US')} ${sites === 1 ? 'site' : 'sites'} · ${frequency}` : 'Check your website count'}</p>
+          <p>{match ? `${sites.toLocaleString('en-US')} ${sites === 1 ? 'site' : 'sites'} · ${frequency} · AI ${ai ? 'on' : 'off'}` : 'Check your website count'}</p>
+          {match && <PlanAction main item={match} current={current} />}
         </div>
       </section>
       <section className="settings" aria-label="Audit preferences">
@@ -86,6 +99,7 @@ function Finder({ catalog }: { catalog: Offer[] }) {
               <Icon name="plus" size={16} />
             </button>
           </div>
+          {!valid && <p role="alert" id="count-error">Enter a whole number of 1 or more.</p>}
         </div>
         <fieldset>
           <legend className="field"><Icon name="clock" /> Audit interval</legend>
@@ -112,33 +126,25 @@ function Finder({ catalog }: { catalog: Offer[] }) {
             <Icon name="reset" size={16} /> Reset
           </button>
         </div>
-        {match ? <PlanTable catalog={catalog} active={match} />
-          : <p role="alert" id="count-error">Enter a positive whole number of websites.</p>}
+        <PlanTable catalog={catalog} active={match} current={current} />
+        <p className="field-hint">Priority audits run ahead of standard audits waiting in the queue.</p>
       </section>
     </>
   )
 }
 
-export function PlanFinder() {
-  const { data: user } = useSession()
-  const catalog = useQuery({
-    queryKey: ['plans'],
-    queryFn: ({ signal }) => getPlans(signal),
-    staleTime: 10_000,
-    refetchInterval: 30_000,
-    retry: 1,
-  })
+export function PlanFinder({ home = false }: { home?: boolean }) {
+  const session = useSession()
+  const catalog = useCatalog()
+  if (home && session.isPending) return <p className="message" role="status">Loading FlowPilot…</p>
+  if (home && session.data) return <Navigate to="/dashboard" replace />
   return (
     <div className="window">
-      <title>Plan finder · FlowPilot</title>
-      <Header title="Plan finder">
-        {user ? <><Link to="/dashboard">Dashboard</Link><Link to="/billing">Billing</Link></> : <>
-          <Link to="/login">Sign in</Link>
-          <Link className="join" to="/signup"><span>Create account</span><span>Sign up</span></Link>
-        </>}
-      </Header>
+      <title>{home ? 'FlowPilot · Website audits' : 'Plan finder · FlowPilot'}</title>
+      <Header title={home ? undefined : 'Plan finder'} />
       <main>
-        {catalog.data ? <Finder catalog={catalog.data} /> :
+        {catalog.data ? <Finder key={session.data?.id} catalog={catalog.data} home={home}
+          plan={session.data ? accessPlan(session.data) : undefined} /> :
           <section className="hero">
             <Lake />
             {catalog.isError ?

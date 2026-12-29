@@ -29,7 +29,11 @@ function Editor({ row, close, submit }: {
     event.preventDefault()
     if (busy) return
     const fields = new FormData(event.currentTarget)
-    const amount = Math.round(Number(fields.get('rupees')) * 100)
+    const rupees = String(fields.get('rupees'))
+    if (!/^\d+(\.\d{1,2})?$/.test(rupees) || Number(rupees) < 1 || Number(rupees) > 100000) {
+      return setError('Enter ₹1 to ₹1,00,000 with up to two decimal places.')
+    }
+    const amount = Math.round(Number(rupees) * 100)
     const parsed = offerInput.safeParse({
       name: fields.get('name'), amount, minInterval: Number(fields.get('interval')),
       siteLimit: unlimited ? null : Number(fields.get('limit')), ai: fields.has('ai'),
@@ -49,7 +53,8 @@ function Editor({ row, close, submit }: {
     <dialog ref={dialog} className="bill-dialog plan-editor" aria-labelledby="editor-title"
       onCancel={event => busy ? event.preventDefault() : close()}>
       <h2 id="editor-title">{row ? 'Edit ' + row.name : 'Create plan'}</h2>
-      <form onSubmit={save}>
+      {builtin && <p className="replacement">Only the monthly price is editable. Create a new plan to change limits or features.</p>}
+      <form noValidate onSubmit={save}>
         <div className="plan-fields">
           <label>Plan name<input name="name" required minLength={2} maxLength={30} readOnly={builtin}
             placeholder="Studio" defaultValue={row?.name} /></label>
