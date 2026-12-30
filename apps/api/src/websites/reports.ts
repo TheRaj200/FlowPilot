@@ -40,36 +40,33 @@ function summary(run: RunSummaryDoc) {
 
 export async function history(ownerId: string, id: unknown, cursor: unknown) {
   const siteId = validId(id)
+  const cursorId = cursor ? validId(cursor) : null
   const scope = { ownerId, websiteId: siteId }
-  const sitePromise = Website.findOne({ _id: siteId, ownerId }).select('url paused nextRunAt').lean()
+  const siteQuery = Website.findOne({ _id: siteId, ownerId }).select('url paused nextRunAt').lean()
+  let site
   let rows: RunSummaryDoc[]
-  const siteQuery = sitePromise.then(site => {
-    if (!site) throw new SiteConflict('SITE_NOT_FOUND', 404)
-    return site
-  })
-  if (!cursor) {
-    const [site, fetched] = await Promise.all([
+  if (!cursorId) {
+    ;[site, rows] = await Promise.all([
       siteQuery,
       AuditRun.find(scope).select('-report -ai').sort({ createdAt: -1, scheduledFor: -1 }).limit(pageSize + 1).lean(),
     ])
-    rows = fetched
-    return {
-      url: publicAddress(site.url), paused: site.paused, nextRunAt: site.nextRunAt,
-      runs: rows.slice(0, pageSize).map(summary), hasMore: rows.length > pageSize,
-    }
+    if (!site) throw new SiteConflict('SITE_NOT_FOUND', 404)
+  } else {
+    const [foundSite, previous] = await Promise.all([
+      siteQuery,
+      AuditRun.findOne({ ...scope, _id: cursorId }).select('createdAt scheduledFor').lean(),
+    ])
+    if (!foundSite) throw new SiteConflict('SITE_NOT_FOUND', 404)
+    if (!previous) throw new SiteConflict('REPORT_NOT_FOUND', 404)
+    site = foundSite
+    rows = await AuditRun.find({
+      ...scope,
+      $or: [
+        { createdAt: { $lt: previous.createdAt } },
+        { createdAt: previous.createdAt, scheduledFor: { $lt: previous.scheduledFor } },
+      ],
+    }).select('-report -ai').sort({ createdAt: -1, scheduledFor: -1 }).limit(pageSize + 1).lean()
   }
-  const [site, previous] = await Promise.all([
-    siteQuery,
-    AuditRun.findOne({ ...scope, _id: validId(cursor) }).select('createdAt scheduledFor').lean(),
-  ])
-  if (!previous) throw new SiteConflict('REPORT_NOT_FOUND', 404)
-  rows = await AuditRun.find({
-    ...scope,
-    $or: [
-      { createdAt: { $lt: previous.createdAt } },
-      { createdAt: previous.createdAt, scheduledFor: { $lt: previous.scheduledFor } },
-    ],
-  }).select('-report -ai').sort({ createdAt: -1, scheduledFor: -1 }).limit(pageSize + 1).lean()
   return {
     url: publicAddress(site.url), paused: site.paused, nextRunAt: site.nextRunAt,
     runs: rows.slice(0, pageSize).map(summary), hasMore: rows.length > pageSize,
