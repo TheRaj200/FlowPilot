@@ -21,7 +21,8 @@
     "lint": "eslint . --max-warnings=0",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "build": "npm run typecheck && npm run build -w @flowpilot/web",
+    "build": "npm run typecheck && npm run build:api && npm run build -w @flowpilot/web",
+    "build:api": "node apps/api/build.ts",
     "start": "npm run start -w @flowpilot/api",
     "smoke": "node scripts/smoke.ts",
     "check": "npm run lint && npm test && npm run build && npm run smoke"

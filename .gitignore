@@ -1,6 +1,7 @@
 node_modules/
 .local/
 dist/
+api/_app.mjs
 coverage/
 .vite/
 .vercel/
