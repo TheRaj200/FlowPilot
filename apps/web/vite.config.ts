@@ -9,11 +9,20 @@ export default defineConfig(({ mode }) => {
   return {
     plugins: [react(), tailwindcss()],
     server: {
-      host: '127.0.0.1',
+      host: '0.0.0.0',
       port: 5173,
       strictPort: true,
       fs: { deny: ['.env', '.env.*', '*.{crt,pem,key}', '**/.git/**', '**/.local/**'] },
-      proxy: { '/api': 'http://127.0.0.1:' + PORT },
+      proxy: {
+        '/api': {
+          target: 'http://127.0.0.1:' + PORT,
+          configure: proxy => {
+            proxy.on('proxyReq', proxyReq => {
+              proxyReq.setHeader('Origin', 'http://127.0.0.1:5173')
+            })
+          },
+        },
+      },
     },
   }
 })

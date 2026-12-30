@@ -1,6 +1,8 @@
 import { useState } from 'react'
+import { toast } from 'react-hot-toast'
 import type { Report, Suggestions } from '@flowpilot/shared/audits'
 import { Icon } from '../../components/Icon.tsx'
+import { Coverage } from './Overview.tsx'
 import { timeLabel } from './timing.ts'
 import './fixes.css'
 
@@ -10,6 +12,7 @@ export function Fixes({ report, ai, request }: {
   request: () => Promise<void>
 }) {
   const [pending, setPending] = useState(false)
+  const [copy, setCopy] = useState('')
   const [error, setError] = useState('')
 
   async function generate() {
@@ -17,8 +20,11 @@ export function Fixes({ report, ai, request }: {
     setError('')
     try {
       await request()
+      toast.success('AI fixes queued.')
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not request AI fixes.')
+      const msg = err instanceof Error ? err.message : 'Could not request AI fixes.'
+      setError(msg)
+      toast.error(msg)
     } finally {
       setPending(false)
     }
@@ -41,7 +47,13 @@ export function Fixes({ report, ai, request }: {
       </button>
     </div>
   }
-  if (!ai.items.length) return <p className="audit-note">No issues to address in this sample.</p>
+  if (!ai.items.length) return <>
+    <Coverage report={report} />
+    <div className="empty-fixes"><h3>No fixes generated</h3>
+      <p>{report.issues.length ? 'No suggestions were returned for this report.' :
+        'The measured checks found no issues to send to Gemini. Open Pages to see which content was checked.'}</p>
+    </div>
+  </>
 
   return <div className="fix-list">
     {ai.items.map((item, index) => {
@@ -58,8 +70,19 @@ export function Fixes({ report, ai, request }: {
           </summary>
           <div className="fix-body">
             <div>
+              <span className={'severity ' + finding.severity}>{finding.severity} priority</span>
               <p>{item.action}</p>
               <div className="fix-verify"><Icon name="check" size={16} /><span><strong>Verify</strong> {item.verify}</span></div>
+              <button className="text-button" onClick={async () => {
+                try {
+                  await navigator.clipboard.writeText([item.headline, item.action, item.verify].join('\n'))
+                  setCopy(item.issueId)
+                  toast.success('Copied fix to clipboard.')
+                } catch {
+                  setCopy('failed-' + item.issueId)
+                  toast.error('Select the text to copy.')
+                }
+              }}>{copy === item.issueId ? 'Copied' : copy === 'failed-' + item.issueId ? 'Select the text to copy' : 'Copy fix'}</button>
             </div>
             <div className="fix-source">
               <strong>{finding.title}</strong>

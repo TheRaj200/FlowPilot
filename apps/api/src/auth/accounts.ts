@@ -52,3 +52,61 @@ export async function disableAccount(id: string) {
   await Session.deleteMany({ userId: user.id })
   return true
 }
+
+export async function enableAccount(id: string) {
+  const user = await User.findOneAndUpdate({ _id: id, disabledAt: { $ne: null } }, { $set: { disabledAt: null } })
+  return Boolean(user)
+}
+
+export async function updateProfile(id: string, input: { name?: string; email: string }) {
+  try {
+    const clean = input.name?.trim()
+    const update = clean
+      ? { $set: { email: input.email, name: clean } }
+      : { $set: { email: input.email }, $unset: { name: 1 } }
+    const user = await User.findOneAndUpdate({ _id: id, disabledAt: null }, update, { returnDocument: 'after', runValidators: true })
+    return user ? { ok: true as const, user: await freshAccount(user) } : { ok: false as const, code: 'NOT_FOUND' }
+  } catch (error) {
+    if (error instanceof Error && 'code' in error && error.code === 11000) return { ok: false as const, code: 'EMAIL_TAKEN' }
+    throw error
+  }
+}
+
+export async function updatePassword(id: string, currentPassword: string, newPassword: string) {
+  const user = await User.findOne({ _id: id, disabledAt: null }).select('+passwordHash')
+  if (!user || !await verify(user.passwordHash, currentPassword)) return null
+  const passwordHash = await hashPassword(newPassword)
+  const updated = await User.findOneAndUpdate({ _id: id, disabledAt: null }, {
+    $set: { passwordHash }, $inc: { authVersion: 1 }, $unset: resetFields,
+  }, { returnDocument: 'after' })
+  if (!updated) return null
+  await Session.deleteMany({ userId: updated.id })
+  return freshAccount(updated)
+}
+
+const escapeRegex = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+
+export async function listUsers(query: { page: number; limit: number; q?: string; status?: string }) {
+  const filter: Record<string, unknown> = {}
+  const q = query.q?.trim()
+  if (q) filter.email = { $regex: escapeRegex(q), $options: 'i' }
+  if (query.status === 'Active') filter.disabledAt = null
+  else if (query.status === 'Disabled') filter.disabledAt = { $ne: null }
+
+  const skip = (query.page - 1) * query.limit
+  const [rows, total, totalUsers, activeUsers, disabledUsers] = await Promise.all([
+    User.find(filter).sort({ createdAt: -1 }).skip(skip).limit(query.limit),
+    User.countDocuments(filter),
+    User.countDocuments({ role: { $ne: 'admin' } }),
+    User.countDocuments({ role: { $ne: 'admin' }, disabledAt: null }),
+    User.countDocuments({ role: { $ne: 'admin' }, disabledAt: { $ne: null } }),
+  ])
+  return {
+    rows,
+    meta: {
+      page: query.page, limit: query.limit, total,
+      totalPages: Math.max(1, Math.ceil(total / query.limit)),
+      stats: { totalUsers, activeUsers, disabledUsers },
+    },
+  }
+}

@@ -134,8 +134,12 @@ it('paginates earlier runs without gaps when a new run arrives', async () => {
     ownerId: site.ownerId, websiteId: site.id, scheduledFor: new Date(n), status: 'failed' as const,
     url: 'https://www.apple.com/', error: 'Website did not respond.',
   })
-  await AuditRun.insertMany(Array.from({ length: 12 }, (_, i) => record(i)))
+  const earlier = await AuditRun.insertMany(Array.from({ length: 12 }, (_, i) => ({
+    ...record(11 - i), createdAt: new Date(1000),
+  })))
   const first = (await owner.get(runs).expect(200)).body.data
+  expect(first.runs[0].status).toBe('queued')
+  expect(first.runs[1].id).toBe(earlier[0].id)
   expect(first.runs).toHaveLength(10)
   expect(first.hasMore).toBe(true)
   const added = await AuditRun.create(record(12))
@@ -144,6 +148,7 @@ it('paginates earlier runs without gaps when a new run arrives', async () => {
   const ids = [...first.runs, ...older.runs].map(row => row.id)
   expect(ids).toHaveLength(13)
   expect(new Set(ids).size).toBe(13)
+  expect(ids.slice(1)).toEqual(earlier.map(row => row.id))
   expect(ids).not.toContain(added.id)
   await owner.get(runs + '?before=invalid').expect(404)
 })

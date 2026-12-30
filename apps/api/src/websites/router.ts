@@ -2,7 +2,7 @@ import { Router, type ErrorRequestHandler } from 'express'
 import { rateLimit } from 'express-rate-limit'
 import { WebsiteError } from '@flowpilot/network/website'
 import { createWebsite, changeWebsite } from '@flowpilot/shared/websites'
-import { addSite, listSites, SiteConflict, updateSite } from './service.ts'
+import { addSite, listSites, removeSite, SiteConflict, updateSite } from './service.ts'
 import { detail, history, requestRun, requestSuggestions } from './reports.ts'
 
 export function websiteRoutes() {
@@ -13,8 +13,16 @@ export function websiteRoutes() {
     message: { error: { code: 'WEBSITE_RATE_LIMIT' } },
   })
 
-  router.get('/', async (_req, res) => {
-    res.json({ data: await listSites(res.locals.actor) })
+  router.get('/', async (req, res) => {
+    const paged = 'page' in req.query || 'limit' in req.query || 'q' in req.query
+    if (!paged) {
+      res.json(await listSites(res.locals.actor))
+      return
+    }
+    const page = Math.max(1, Number.parseInt(String(req.query.page ?? '1'), 10) || 1)
+    const limit = Math.min(50, Math.max(1, Number.parseInt(String(req.query.limit ?? '10'), 10) || 10))
+    const q = typeof req.query.q === 'string' ? req.query.q : undefined
+    res.json(await listSites(res.locals.actor, { page, limit, q }))
   })
 
   router.get('/:id/runs', async (req, res) => {
@@ -57,6 +65,15 @@ export function websiteRoutes() {
       return
     }
     res.json({ data: await updateSite(res.locals.actor, id, input.data) })
+  })
+
+  router.delete('/:id', writes, async (req, res) => {
+    const id = req.params.id
+    if (typeof id !== 'string' || !/^[\da-f]{24}$/i.test(id)) {
+      res.status(400).json({ error: { code: 'INVALID_SITE' } })
+      return
+    }
+    res.json({ data: await removeSite(res.locals.actor, id) })
   })
 
   const onError: ErrorRequestHandler = (error, _req, res, next) => {

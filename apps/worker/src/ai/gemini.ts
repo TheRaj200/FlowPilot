@@ -27,6 +27,7 @@ export function auditEvidence(report: Report) {
     score: report.score,
     categories: report.categories.map(({ name, score }) => ({ name, score })),
     pageCount: report.pages.length,
+    limitedCoverage: report.coverage?.limited ?? report.pages.length === 1,
     findings: [...issues.values()],
   }
 }
@@ -51,6 +52,8 @@ const instructions = [
   'Use each issueId at most once. Do not invent a page, stack, measurement, root cause or guaranteed result.',
   'Write a short, imperative headline (under 70 characters), a specific action (under 300 characters),',
   'and one observable verification step (under 180 characters) for each fix.',
+  'Treat indexing and detected form or button names as review prompts. Verify intent or accessible names before making changes.',
+  'Constrain every claim to sampled pages. When coverage is limited, explain any relevant uncertainty.',
   'For missing alt attributes distinguish informative images from decorative ones.',
   'HTML response time covers DNS, redirects and the full document download. It cannot isolate server processing.',
   'For a slow response, start with repeated timings and the request waterfall. Suggest a conditional fix based on the slowest phase.',

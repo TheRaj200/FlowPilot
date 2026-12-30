@@ -27,8 +27,17 @@ function summary(run: InstanceType<typeof AuditRun>) {
 
 export async function history(ownerId: string, id: unknown, cursor: unknown) {
   const site = await findSite(ownerId, id)
-  const filter = { ownerId, websiteId: site.id, ...(cursor ? { _id: { $lt: validId(cursor) } } : {}) }
-  const rows = await AuditRun.find(filter).select('-report -ai').sort({ _id: -1 }).limit(pageSize + 1)
+  // Slots are unique per website. Server upserts and client inserts can generate
+  // ObjectIds in a different order, particularly within the same second.
+  const scope = { ownerId, websiteId: site.id }
+  const previous = cursor ? await AuditRun.findOne({ ...scope, _id: validId(cursor) }).select('createdAt scheduledFor').lean() : null
+  if (cursor && !previous) throw new SiteConflict('REPORT_NOT_FOUND', 404)
+  const filter = previous ? { ...scope, $or: [
+    { createdAt: { $lt: previous.createdAt } },
+    { createdAt: previous.createdAt, scheduledFor: { $lt: previous.scheduledFor } },
+  ] } : scope
+  const rows = await AuditRun.find(filter).select('-report -ai')
+    .sort({ createdAt: -1, scheduledFor: -1 }).limit(pageSize + 1)
   return {
     url: publicAddress(site.url), paused: site.paused, nextRunAt: site.nextRunAt,
     runs: rows.slice(0, pageSize).map(summary), hasMore: rows.length > pageSize,

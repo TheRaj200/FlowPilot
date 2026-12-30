@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Link, useSearchParams } from 'react-router'
+import { toast } from 'react-hot-toast'
+import { Overview, Coverage, coverageLabel } from './Overview.tsx'
 import { RunPicker, when } from './RunPicker.tsx'
 import { useCatalog } from '../plans/catalog.ts'
 import { price } from '../billing/price.ts'
@@ -8,7 +10,9 @@ import { history, runDetail, type Report, type RunSummary, type Sample, type Sug
 import type { Account } from '@flowpilot/shared/accounts'
 import { api, ApiError, getSession, sessionKey } from '../auth/api.ts'
 import { Icon } from '../../components/Icon.tsx'
-import { Lake } from '../../components/Lake.tsx'
+import { Woodcut } from '../../components/Woodcut.tsx'
+import { Pagination } from '../../components/Pagination.tsx'
+import { Skeleton } from '../../components/Skeleton.tsx'
 import { refreshAfter, timeLabel } from './timing.ts'
 import { Fixes } from './Fixes.tsx'
 import './audits.css'
@@ -17,21 +21,30 @@ const working = (run?: RunSummary) => run?.status === 'queued' || run?.status ==
 const pathOf = (address: string) => new URL(address).pathname
 
 function PageMeasurements({ report }: { report: Report }) {
-  return report.pages.map(page => (
-    <details className="audit-page" key={page.url}>
-      <summary><strong>{pathOf(page.url)}</strong>
+  return report.pages.map((page, i) => (
+    <details className="audit-page" key={page.url} open={i === 0}>
+      <summary><strong>{pathOf(page.url) === '/' ? 'Homepage' : pathOf(page.url)}</strong>
         <span>{page.https ? 'HTTPS' : 'HTTP'} {page.status}</span>
         <span>{page.responseMs.toLocaleString()} ms</span>
         <span>{Math.ceil(page.bytes / 1024)} KiB</span><Icon name="chevron" />
       </summary>
       <dl>
         <div><dt>Address</dt><dd>{page.url}</dd></div>
-        <div><dt>Title</dt><dd>{page.title || 'Missing'}</dd></div>
-        <div><dt>Meta description</dt><dd>{page.description || 'Missing'}</dd></div>
+        <div><dt>Content</dt><dd>{page.source === 'rendered' ? 'Rendered JavaScript' : page.source === 'limited' ? 'Initial HTML · Limited coverage' : 'Initial HTML'}</dd></div>
+        <div><dt>Title · {page.title.length} chars</dt><dd>{page.title || 'Missing'}</dd></div>
+        <div><dt>Meta · {page.description.length} chars</dt><dd>{page.description || 'Missing'}</dd></div>
         <div><dt>Headings</dt><dd className="heading-counts">{page.headings.map((count, i) =>
           <span key={i}>H{i + 1} × {count}</span>)}</dd></div>
         <div><dt>Images</dt><dd>{page.images} total · {page.missingAlt} missing the alt attribute</dd></div>
         <div><dt>Schema.org</dt><dd>{page.structuredData ? 'Detected' : 'Not detected'}</dd></div>
+        {page.metadata && <>
+          <div><dt>Canonical</dt><dd>{page.metadata.canonical ?? 'Not detected'}</dd></div>
+          <div><dt>Indexing</dt><dd>{page.metadata.noindex ? 'Meta noindex detected' : 'No meta noindex detected'}</dd></div>
+          <div><dt>Open Graph</dt><dd>{page.metadata.openGraph ? 'Title and description detected' : 'Incomplete or missing'}</dd></div>
+          <div><dt>Resources</dt><dd>{page.metadata.scripts} script sources · {page.metadata.styles} stylesheets</dd></div>
+          <div><dt>Controls</dt><dd>{page.metadata.inputs} fields · {page.metadata.buttons} buttons · {page.metadata.unlabeledInputs + page.metadata.unlabeledButtons} labels to review</dd></div>
+          <div><dt>Internal paths</dt><dd>{page.metadata.internal} eligible paths detected</dd></div>
+        </>}
       </dl>
     </details>
   ))
@@ -63,7 +76,7 @@ function CrawlCheck({ item, title }: { item: Sample; title: string }) {
   </li>
 }
 
-const panels = ['Findings', 'AI fixes', 'Pages', 'Crawl checks'] as const
+const panels = ['Overview', 'Findings', 'AI fixes', 'Pages', 'Technical'] as const
 
 function Upgrade({ siteId, runId }: { siteId: string; runId: string }) {
   const catalog = useCatalog()
@@ -84,7 +97,23 @@ function Results({ report, ai, request, siteId, runId }: {
   report: Report; ai: Suggestions | null; request: () => Promise<void>; siteId: string; runId: string
 }) {
   const [params, setParams] = useSearchParams()
-  const [panel, setPanel] = useState<typeof panels[number]>(params.get('panel') === 'ai' ? 'AI fixes' : 'Findings')
+  const [panel, setPanel] = useState<typeof panels[number]>(params.get('panel') === 'ai' ? 'AI fixes' : 'Overview')
+  const [severity, setSeverity] = useState('All')
+  const [category, setCategory] = useState('All')
+  const [rule, setRule] = useState('')
+  const filtered = report.issues.filter(row => (!rule || rule === row.title) && (severity === 'All' || row.severity === severity) &&
+    (category === 'All' || row.category === category))
+  const filterKey = `${severity}|${category}|${rule}`
+  const [findingsPaging, setFindingsPaging] = useState({ key: 'All|All|', page: 1 })
+  const findingsPage = findingsPaging.key === filterKey ? findingsPaging.page : 1
+  const setFindingsPage = (next: number) => setFindingsPaging({ key: filterKey, page: next })
+  const findingsPerPage = 10
+  const findingsPages = Math.max(1, Math.ceil(filtered.length / findingsPerPage))
+  const visibleFindings = filtered.slice((findingsPage - 1) * findingsPerPage, findingsPage * findingsPerPage)
+  const [linksPage, setLinksPage] = useState(1)
+  const linksPerPage = 10
+  const linksPages = Math.max(1, Math.ceil(report.links.length / linksPerPage))
+  const visibleLinks = report.links.slice((linksPage - 1) * linksPerPage, linksPage * linksPerPage)
   function show(name: typeof panels[number]) {
     setPanel(name)
     if (params.has('panel') && name !== 'AI fixes') {
@@ -92,15 +121,15 @@ function Results({ report, ai, request, siteId, runId }: {
       setParams(params, { replace: true })
     }
   }
-  const counts = { Findings: report.issues.length, Pages: report.pages.length,
-    'AI fixes': ai?.items.length || undefined, 'Crawl checks': undefined }
+  const counts = { Overview: undefined, Findings: report.issues.length, Pages: report.pages.length,
+    'AI fixes': ai?.items.length || undefined, Technical: undefined }
   return (
     <>
       <section className="audit-metrics" aria-label="Category scores">
         {report.categories.map(category => (
           <div key={category.name} title={category.total ? category.passed + ' of ' + category.total + ' checks passed' : 'No applicable checks'}>
             <div className="metric-label"><span>{category.name}</span><strong>{category.score ?? 'N/A'}</strong></div>
-            <div className="metric-line">
+            <div className={'metric-line' + (category.passed < category.total ? ' needs-review' : '')}>
               {category.score !== null && <span style={{ width: category.score + '%' }} />}
             </div>
             <p className="metric-note">{category.total ? category.passed + ' of ' + category.total + ' checks passed'
@@ -124,28 +153,54 @@ function Results({ report, ai, request, siteId, runId }: {
             ai.status === 'queued' || ai.status === 'running' ? 'Preparing AI fixes' : ''}
         </span>}
         <div key={panel} className="audit-list">
+          {panel === 'Overview' && <>
+            <Coverage report={report} />
+            <Overview report={report} findings={title => { setRule(title ?? ''); setCategory('All'); setSeverity('All'); show('Findings') }} pages={() => show('Pages')} />
+          </>}
           {panel === 'AI fixes' && !ai && <Upgrade siteId={siteId} runId={runId} />}
           {panel === 'AI fixes' && ai && <Fixes report={report} ai={ai} request={request} />}
-          {panel === 'Findings' && (report.issues.length ? <ol>
-            {report.issues.map(issue => <li key={issue.id} className="audit-finding">
+          {panel === 'Findings' && (report.issues.length ? <>
+            {rule ? <div className="overview-title selected-rule">
+              <strong>{rule} · {filtered.length}</strong>
+              <button className="text-button" onClick={() => setRule('')}>Show all findings</button>
+            </div> : <div className="finding-filters">
+              <div role="group" aria-label="Severity">
+                {['All', 'high', 'medium', 'low'].map(option =>
+                  <button key={option} aria-pressed={severity === option} onClick={() => setSeverity(option)}>{option}</button>)}
+              </div>
+              <div role="group" aria-label="Category">
+                {['All', ...new Set(report.issues.map(row => row.category))].map(option =>
+                  <button key={option} aria-pressed={category === option} onClick={() => setCategory(option)}>{option === 'All' ? 'All categories' : option}</button>)}
+              </div>
+            </div>}
+            {!filtered.length && <p className="audit-note">No findings match these filters.</p>}
+            <ol>{visibleFindings.map(issue => <li key={issue.id} className="audit-finding">
               <span className={'severity ' + issue.severity}>{issue.severity}</span>
               <div><strong>{issue.title}</strong><p>{issue.evidence}</p></div>
               <span>{issue.category}</span>
               <a title={issue.url} href={issue.url} target="_blank" rel="noreferrer">{pathOf(issue.url)}<Icon name="external" size={14} /></a>
             </li>)}
-          </ol> : <p className="audit-note">All measured checks passed on the sampled pages.</p>)}
+          </ol>
+            <Pagination page={findingsPage} totalPages={findingsPages} total={filtered.length} pageSize={findingsPerPage} onChange={setFindingsPage} />
+          </> : <div className="audit-empty">
+            <p className="audit-note">No findings — all measured checks passed on the sampled pages.</p>
+            <button className="text-button" onClick={() => show('Pages')}>Inspect sampled pages <Icon name="arrow" size={16} /></button>
+          </div>)}
           {panel === 'Pages' && <>
             <p className="audit-note">Times include the HTML download. Sizes exclude images, scripts and stylesheets.</p>
             <PageMeasurements report={report} />
             <PageSpeedPreview />
           </>}
-          {panel === 'Crawl checks' && <ul>
-            <li className="audit-note">Robots.txt tells crawlers where they can go. A sitemap helps them find pages. Internal links should open without errors.</li>
+          {panel === 'Technical' && <><ul>
+            <li><Coverage report={report} /></li>
+            {report.coverage && <li className="audit-note">{report.coverage.discoveredPaths} unique internal paths discovered · {report.links.length} sampled · {report.coverage.fromSitemap} selected from the sitemap</li>}
             <CrawlCheck title="Robots policy" item={report.robots} />
             <CrawlCheck title="Sitemap" item={report.sitemap} />
-            {report.links.map(link => <CrawlCheck key={link.url} title="Internal link" item={link} />)}
+            {visibleLinks.map(link => <CrawlCheck key={link.url} title="Internal path" item={link} />)}
             {!report.links.length && <li className="audit-note">No eligible internal links found.</li>}
-          </ul>}
+          </ul>
+          <Pagination page={linksPage} totalPages={linksPages} total={report.links.length} pageSize={linksPerPage} onChange={setLinksPage} />
+          </>}
         </div>
       </section>
     </>
@@ -229,8 +284,11 @@ export function AuditPage({ userId, siteId, plan }: { userId: string; siteId: st
     try {
       await send('', {})
       setSelected('')
+      toast.success('Audit queued.')
     } catch (error) {
-      setError(error instanceof Error ? error.message : 'Could not queue this audit.')
+      const msg = error instanceof Error ? error.message : 'Could not queue this audit.'
+      setError(msg)
+      toast.error(msg)
     } finally {
       await list.refetch()
       setBusy(false)
@@ -238,22 +296,22 @@ export function AuditPage({ userId, siteId, plan }: { userId: string; siteId: st
   }
 
   if (list.isError && !site) return <ErrorMessage error={list.error} retry={() => list.refetch()} />
-  if (!site) return <p className="message" role="status">Loading audits…</p>
+  if (!site) return <Skeleton variant="page" />
   const data = detail.data?.report
   const label = !run ? 'No audits' : run.retryAt ? 'Waiting' : run.status === 'queued' ? 'Queued' :
     run.status === 'running' ? 'Checking…' : run.status === 'failed' ? 'Failed' : run.score
   return (
     <>
       <section className="hero audit-hero">
-        <Lake />
+        <Woodcut scene="cranes" />
         <div className="verdict" role="status">
           <Link className="crumb" to="/dashboard"><Icon name="back" size={16} />Dashboard</Link>
-          <h2>{new URL(run?.url ?? site.url).host}</h2>
+          <h2>{new URL(site.url).host}</h2>
           <div className={'name' + (typeof label === 'string' ? ' run-state' : '')} key={label}>
             {label}{run?.score != null && <small>/ 100</small>}
           </div>
           <p>{run?.score != null ? data ? data.issues.length + (data.issues.length === 1 ? ' finding' : ' findings') +
-            ' · ' + data.pages.length + (data.pages.length === 1 ? ' page' : ' pages') : 'Overall audit score' :
+            ' · ' + coverageLabel(data) : 'Overall audit score' :
             working(run) ? 'Results appear here automatically.' : 'Website audit'}</p>
         </div>
       </section>
@@ -268,17 +326,24 @@ export function AuditPage({ userId, siteId, plan }: { userId: string; siteId: st
             working(latest) ? <><span className="site-progress" /> {latest.status === 'queued' ? 'Audit queued' :
               latest.attempts > 1 ? 'Attempt ' + latest.attempts + ' in progress' : 'Audit in progress'}</> :
             due > now ? <time dateTime={site.nextRunAt}>Next audit {when(site.nextRunAt)}</time> : 'Ready to run'}</div>
-          <button className="primary" onClick={request} disabled={busy || site.paused || working(latest) || due > now}>
+          <Link className="schedule-link" to="/dashboard" state={{ owner: userId, draft: { siteId } }}>Edit schedule</Link>
+          <button className="primary" onClick={request} disabled={busy || site.paused || working(latest) || due > now}
+            title={due > now ? 'Manual re-runs open after the next scheduled interval.' : undefined}>
             {busy ? 'Queuing…' : 'Run audit'}<Icon name="arrow" size={16} />
           </button>
         </div>
       </div>
       {run && !working(run) && run.url !== site.url && (
-        <p className="audit-note past-address">This run checked a previous address, {run.url}.</p>
+        <p className="audit-note past-address" role="status">
+          {latest?.url !== site.url ? 'No audit has completed for this address yet. ' : ''}
+          This report checked a previous address, {run.url}.
+        </p>
       )}
       {error && <p className="audit-note form-error" role="alert">{error}</p>}
       {list.isError && <ErrorMessage error={list.error} retry={() => list.refetch()} />}
-      {run?.status === 'failed' && <p className="audit-note" role="alert">{run.error}</p>}
+      {run?.status === 'failed' && <p className="audit-note" role="alert">
+        {run.error} {due > now && !site.paused ? 'You can re-run automatically at the next scheduled time or adjust the schedule.' : ''}
+      </p>}
       {run?.retryAt && <p className="audit-note" role="status">{run.error} {site.paused
         ? 'Retries are paused.' : 'The next attempt is automatic.'}</p>}
       {run && run.attempts > 1 && !working(run) && (run.retries.length ?
@@ -288,7 +353,7 @@ export function AuditPage({ userId, siteId, plan }: { userId: string; siteId: st
             <time dateTime={item.at}>{timeLabel(item.at)}</time> · {item.reason} Retry scheduled for {timeLabel(item.retryAt)}.
           </p>)}
         </details> : <p className="audit-note">{run.attempts} attempts</p>)}
-      {run?.status === 'completed' && detail.isPending && <p className="audit-note" role="status">Loading report…</p>}
+      {run?.status === 'completed' && detail.isPending && <Skeleton variant="report" />}
       {detail.isError && <ErrorMessage error={detail.error} retry={() => detail.refetch()} />}
       {data && run && <Results siteId={siteId} runId={run.id} report={data} key={run.id} ai={detail.data?.suggestions ?? null} request={requestFixes} />}
     </>

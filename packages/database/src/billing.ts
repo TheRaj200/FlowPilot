@@ -24,9 +24,10 @@ const order = new Schema({
   open: { type: Boolean, required: true, default: true },
   status: { type: String, required: true, default: 'created',
     enum: ['created', 'failed', 'authorized', 'paid', 'cancelled', 'refunded', 'review'] as const },
-  paymentId: String, endsAt: Date,
+  paymentId: String, paidAt: Date, endsAt: Date,
 }, { timestamps: true })
 order.index({ ownerId: 1 }, { unique: true, partialFilterExpression: { open: true } })
+order.index({ ownerId: 1, createdAt: -1 })
 order.index({ paymentId: 1 }, { unique: true, sparse: true })
 const events = new Schema({
   _id: { type: String, required: true },

@@ -7,17 +7,19 @@ import { confirmation, offerId, orderId, revision } from '@flowpilot/shared/bill
 import { BusyAccount } from '../account-write.ts'
 import { BillingError, type Gateway } from './gateway.ts'
 import { begin, billingInfo, reconcile } from './service.ts'
+import type { SendPurchase } from '../mail/brevo.ts'
 
 const action = z.discriminatedUnion('type', [
   z.strictObject({ type: z.literal('checkout'), plan: offerId, version: revision }),
   z.strictObject({ type: z.literal('cancel'), orderId }),
+  z.strictObject({ type: z.literal('undo'), orderId }),
   z.strictObject({ type: z.literal('discard'), orderId }),
   z.strictObject({ type: z.literal('refresh'), orderId }),
   z.strictObject({ type: z.literal('demo'), orderId, success: z.boolean() }),
   z.strictObject({ type: z.literal('verify'), response: confirmation }),
 ])
 
-export function billingRoutes(gateway?: Gateway) {
+export function billingRoutes(gateway?: Gateway, sendPurchase?: SendPurchase) {
   const router = express.Router()
   router.get('/', async (_req, res) => {
     res.json({ data: await billingInfo(res.locals.actor.id, gateway) })
@@ -40,9 +42,9 @@ export function billingRoutes(gateway?: Gateway) {
       const proof = input.response
       await reconcile(owner, gateway, proof.razorpay_order_id, {
         type: 'verify', paymentId: proof.razorpay_payment_id, signature: proof.razorpay_signature,
-      })
+      }, sendPurchase)
     } else {
-      await reconcile(owner, gateway, input.orderId, input)
+      await reconcile(owner, gateway, input.orderId, input, sendPurchase)
     }
     res.json({ data: await billingInfo(owner, gateway) })
   })
@@ -58,7 +60,7 @@ const eventBody = z.object({
   }),
 })
 
-export function webhook(gateway: Gateway | undefined, ready: () => boolean): RequestHandler {
+export function webhook(gateway: Gateway | undefined, ready: () => boolean, sendPurchase?: SendPurchase): RequestHandler {
   return async (req, res) => {
     if (!ready() || gateway?.provider !== 'razorpay') return void res.sendStatus(503)
     if (!Buffer.isBuffer(req.body) || !gateway.verifyWebhook?.(req.body, req.get('X-Razorpay-Signature') ?? '')) {
@@ -80,7 +82,7 @@ export function webhook(gateway: Gateway | undefined, ready: () => boolean): Req
     const order = id ? await BillingOrder.findById(id) : paymentId && await BillingOrder.findOne({ paymentId })
     if (order && order.provider === 'razorpay') {
       try {
-        await reconcile(String(order.ownerId), gateway, order.id, { type: 'webhook', failed: event === 'payment.failed' })
+        await reconcile(String(order.ownerId), gateway, order.id, { type: 'webhook', failed: event === 'payment.failed' }, sendPurchase)
       } catch (error) {
         if (error instanceof BusyAccount) return void res.sendStatus(503)
         throw error

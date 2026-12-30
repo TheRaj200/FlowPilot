@@ -18,19 +18,13 @@
   position:relative;
   overflow:clip;
   background:light-dark(#f7edd7,#14251e);
-  container-type:size;
 }
-.panorama .lake {
-  mask-image:none;
-  width:max(160cqw,201cqh);
-  height:100%;
-  left:auto;
-  right:min(0px,calc(50cqw - 48cqh));
+.wave-layout .panorama {
+  background-image:var(--wave);
+  background-position:91% bottom;
+  background-size:cover;
+  border-left:1px solid var(--line);
 }
-.panorama .day { background-image:url('../../assets/lake-small-light.webp'); }
-.panorama .night { background-image:url('../../assets/lake-small-dark.webp'); }
-.panorama .boat { width:5.3%; left:72%; top:79%; }
-.panorama .flock { width:8%; left:60%; top:23%; }
 .auth-main {
   display:grid;
   justify-items:center;
@@ -39,10 +33,10 @@
 }
 .auth-content { width:min(100%,398px); animation:enter-form .4s var(--ease); }
 .auth-content h1, .profile h2 {
-  font:465 clamp(44px,4.4vw,59px)/1.08 "Newsreader Variable",Georgia,serif;
-  letter-spacing:-.043em;
+  font:400 clamp(46px,4.7vw,66px)/1.08 var(--display);
+  letter-spacing:.012em;
 }
-.auth-content h1 { margin-left:-.035em; text-wrap:balance; }
+.auth-content h1 { margin-left:-.015em; text-wrap:balance; }
 .auth-content p, .auth-switch, .members p { color:var(--muted); line-height:1.55; }
 .auth-content p { margin-top:12px; }
 .auth-content form { display:grid; gap:22px; margin-top:32px; }
@@ -108,11 +102,7 @@
   .auth-layout { grid-template-columns:1fr; grid-template-rows:auto auto 1fr; }
   .auth-layout .bar { min-height:64px; gap:12px; }
   .panorama { grid-area:2 / 1; height:clamp(112px,min(36vw,23svh),216px); }
-  .panorama .lake { width:122%; right:0; }
-  .panorama .day { background-image:url('../../assets/lake-mid-light.webp'); }
-  .panorama .night { background-image:url('../../assets/lake-mid-dark.webp'); }
-  .panorama .boat { width:4.4%; left:62%; top:73%; }
-  .panorama .flock { width:12%; left:37%; top:22%; }
+  .wave-layout .panorama { border:0; background-position:right 63%; background-size:120% auto; }
   .auth-main { align-items:start; padding:clamp(30px,6svh,72px) max(22px,5vw) 36px; }
   .auth-content h1 { font-size:clamp(38px,10vw,48px); }
   .auth-content form { gap:18px; margin-top:24px; }
@@ -137,5 +127,5 @@
   .auth-main { padding-inline:16px; }
 }
 @media(prefers-reduced-motion: reduce) {
-  .auth-content, .panorama .lake { animation:none; }
+  .auth-content { animation:none; }
 }

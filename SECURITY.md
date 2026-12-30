@@ -28,9 +28,15 @@ The API scopes reads and writes to the authenticated owner and limits writes to 
 
 Verification accepts successful HTML responses, limits redirects to four and uses an eight-second total deadline. The client closes the response after reading headers. No incoming cookies or authorization headers are forwarded.
 
-The audit worker identifies itself as FlowPilot/1.0. It uses the same public address checks and a 15-second deadline per download, including redirects. Compressed and decoded responses are limited to 512 KiB for robots.txt and 2 MiB for other files. After 75 seconds the worker stops starting further requests. It checks robots rules before fetching pages, sitemaps and their redirect targets. A missing policy (404 or 410) permits a crawl. Other policy errors stop the crawl, including [unreachable robots.txt](https://www.rfc-editor.org/rfc/rfc9309.html#section-2.3.1.4).
+The audit worker identifies itself as FlowPilot/1.0. It uses the same public address checks and a 15-second deadline per download, including redirects. Compressed and decoded responses are limited to 512 KiB for robots.txt, 4 MiB for each script and 2 MiB for HTML and sitemaps. After 75 seconds the worker stops starting further requests. It checks robots rules before fetching pages, scripts, sitemaps and their redirect targets. A missing policy (404 or 410) permits a crawl. Other policy errors stop the crawl, including [unreachable robots.txt](https://www.rfc-editor.org/rfc/rfc9309.html#section-2.3.1.4).
 
-The worker samples at most five internal paths in addition to the homepage. It skips off-origin internal redirects and stops sampling on HTTP 429. The parser does not execute page scripts. Reports retain short text excerpts and paths, omit query strings from URLs and exclude raw HTML. Each report lookup requires the authenticated owner and site ID.
+The worker samples at most five internal paths in addition to the homepage. It skips off-origin internal redirects and stops sampling on HTTP 429. Reports retain short text excerpts and paths, omit query strings from URLs and exclude raw HTML. Each report lookup requires the authenticated owner and site ID.
+
+### Rendering JavaScript
+
+Treat every page and script as untrusted. The optional worker renderer starts sandboxed Chromium with a restricted environment and a fresh offline context per document. It supplies the initial HTML and intercepts same-origin JavaScript resources. Only the checked worker transport may download scripts, with at most 14 unique URLs and 8 MiB of accepted script bytes per run. The context blocks service workers and WebSockets. A restrictive content policy excludes frames, connection requests and form submissions. The browser receives no account session. Failed rendering leaves a limited HTML sample.
+
+For hosting, isolate browser processes under an unprivileged user, keep Chromium updated, restrict network egress at the host boundary, and enforce CPU and memory limits. Browser controls alone cannot provide host isolation. Use `FLOWPILOT_RENDER=off` where those controls are unavailable. Never disable the Chromium sandbox.
 
 Before public hosting, add network-level outbound restrictions, cross-account limits per destination and a data retention policy. Pacing currently applies within one audit. Multiple jobs can independently contact the same site.
 

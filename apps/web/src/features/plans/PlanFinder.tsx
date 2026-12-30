@@ -1,16 +1,17 @@
 import { useState } from 'react'
 import { planDestination, useCatalog } from './catalog.ts'
-import { Link, Navigate } from 'react-router'
+import { Link } from 'react-router'
 import { useSession } from '../auth/api.ts'
 import type { Offer } from '@flowpilot/shared/billing'
 import { price } from '../billing/price.ts'
 import { accessPlan, schedules, supports, type Interval, type Plan } from '@flowpilot/shared/plans'
 import { Header } from '../../components/Header.tsx'
 import { Icon } from '../../components/Icon.tsx'
-import { Lake } from '../../components/Lake.tsx'
+import { Woodcut } from '../../components/Woodcut.tsx'
+import { Skeleton } from '../../components/Skeleton.tsx'
 
 function PlanAction({ item, current, main }: { item: Offer; current?: string; main?: boolean }) {
-  const label = current === item.name ? 'Dashboard' : item.amount ? 'Choose ' + item.name : current ? 'Review Free' : 'Start free'
+  const label = current === item.name ? 'Dashboard' : item.amount ? 'Choose ' + item.name : current ? 'Manage plan' : 'Start free'
   return <Link className={main ? 'primary' : 'plan-action'} to={planDestination(item, current)}>
     {label} <Icon name="arrow" size={16} />
   </Link>
@@ -45,7 +46,42 @@ function PlanTable({ catalog, active, current }: { catalog: Offer[]; active?: Of
   )
 }
 
-function Finder({ catalog, home, plan }: { catalog: Offer[]; home: boolean; plan?: Plan }) {
+function AdminCatalog({ catalog }: { catalog: Offer[] }) {
+  return (
+    <section className="catalog-view" aria-label="Public plan catalog">
+      <div className="hero catalog-head">
+        <Woodcut scene="bridge" />
+        <div className="verdict">
+          <h2>Public catalog</h2>
+          <div className="name">{catalog.length} {catalog.length === 1 ? 'plan' : 'plans'}</div>
+          <p>Visible to customers</p>
+        </div>
+      </div>
+      <div className="catalog-grid">
+        {catalog.map(plan => (
+          <article key={plan.id} className={'catalog-card' + (plan.priority ? ' is-featured' : '')}>
+            <div className="catalog-card-top">
+              <h3>{plan.name}</h3>
+              {plan.priority && <span className="admin-pill is-warm">Priority</span>}
+            </div>
+            <div className="catalog-price">
+              <strong>{price(plan.amount)}</strong>
+              <span>/ month</span>
+            </div>
+            <ul className="catalog-features">
+              <li><Icon name="check" size={15} /> {plan.siteLimit ?? 'Unlimited'} {plan.siteLimit === 1 ? 'website' : 'websites'}</li>
+              <li><Icon name="check" size={15} /> {schedules.find(s => s.minutes === plan.minInterval)?.label} audits</li>
+              <li><Icon name="check" size={15} /> {plan.ai ? 'AI fix suggestions' : 'Core audit report'}</li>
+              <li><Icon name="check" size={15} /> {plan.priority ? 'Priority queue' : 'Standard queue'}</li>
+            </ul>
+          </article>
+        ))}
+      </div>
+    </section>
+  )
+}
+
+function Finder({ catalog, plan }: { catalog: Offer[]; plan?: Plan }) {
   const current = plan?.name
   const [count, setCount] = useState('1')
   const [minutes, setMinutes] = useState<Interval>(plan?.minInterval ?? 1440)
@@ -63,18 +99,8 @@ function Finder({ catalog, home, plan }: { catalog: Offer[]; home: boolean; plan
 
   return (
     <>
-      {home && <section className="hero intro">
-        <Lake />
-        <div>
-          <h1>Know what to fix<br />on your website.</h1>
-          <p>Schedule website audits, track your score and get practical fixes for SEO and accessibility.</p>
-          <div className="intro-actions"><Link to="/signup" className="primary">Start free <Icon name="arrow" /></Link>
-            <a href="#finder">Find a plan <Icon name="chevron" size={16} /></a>
-          </div>
-        </div>
-      </section>}
-      <section className={home ? 'quick-match' : 'hero plan-hero'} id="finder">
-        {!home && <Lake />}
+      <section className="hero plan-hero" id="finder">
+        <Woodcut scene="bridge" />
         <div className="verdict" aria-live="polite" aria-atomic="true">
           <h2>{match?.name === current && current ? 'Your plan fits' : 'Recommended plan'}</h2>
           <div className={'name' + ((match?.name.length ?? 0) > 10 ? ' long-name' : '')} key={match?.name}>{match?.name ?? '—'}</div>
@@ -133,26 +159,23 @@ function Finder({ catalog, home, plan }: { catalog: Offer[]; home: boolean; plan
   )
 }
 
-export function PlanFinder({ home = false }: { home?: boolean }) {
+export function PlanFinder() {
   const session = useSession()
   const catalog = useCatalog()
-  if (home && session.isPending) return <p className="message" role="status">Loading FlowPilot…</p>
-  if (home && session.data) return <Navigate to="/dashboard" replace />
+  const isAdmin = session.data?.role === 'admin'
   return (
     <div className="window">
-      <title>{home ? 'FlowPilot · Website audits' : 'Plan finder · FlowPilot'}</title>
-      <Header title={home ? undefined : 'Plan finder'} />
+      <title>{isAdmin ? 'Public catalog · FlowPilot' : 'Plan finder · FlowPilot'}</title>
+      <Header title={isAdmin ? 'Public catalog' : 'Plan finder'} />
       <main>
-        {catalog.data ? <Finder key={session.data?.id} catalog={catalog.data} home={home}
-          plan={session.data ? accessPlan(session.data) : undefined} /> :
-          <section className="hero">
-            <Lake />
-            {catalog.isError ?
-              <div role="alert"><h2>Plans unavailable</h2>
-                <button className="retry" onClick={() => catalog.refetch()}>Try again</button>
-              </div> :
-              <p role="status" className="loading">Loading plans…</p>}
-          </section>}
+        {catalog.data ? (isAdmin ? <AdminCatalog catalog={catalog.data} /> : <Finder key={session.data?.id} catalog={catalog.data}
+          plan={session.data ? accessPlan(session.data) : undefined} />) :
+          catalog.isError ? <section className="hero">
+            <Woodcut scene="bridge" />
+            <div role="alert"><h2>Plans unavailable</h2>
+              <button className="retry" onClick={() => catalog.refetch()}>Try again</button>
+            </div>
+          </section> : <Skeleton variant="plans" />}
       </main>
     </div>
   )

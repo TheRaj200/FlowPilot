@@ -1,13 +1,17 @@
 import { useState, type FormEvent } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { Link, Navigate, Outlet, useLocation, useNavigate } from 'react-router'
+import { toast } from 'react-hot-toast'
 import { account, email } from '@flowpilot/shared/accounts'
 import { matchPlan, useCatalog } from '../plans/catalog.ts'
 import { price } from '../billing/price.ts'
+import '@fontsource-variable/hanken-grotesk'
+import '@fontsource-variable/newsreader/standard.css'
+import { Lake } from '../../components/Lake.tsx'
 import { Header } from '../../components/Header.tsx'
 import { Icon } from '../../components/Icon.tsx'
-import { Lake } from '../../components/Lake.tsx'
 import { api, replaceSession, useSession } from './api.ts'
+import './lake.css'
 
 const modes = {
   login: { title: 'Welcome back', action: 'Sign in' },
@@ -16,17 +20,17 @@ const modes = {
   reset: { title: 'New password', action: 'Update password' },
 }
 
-export function AuthLayout() {
+export function AuthLayout({ lake = false }: { lake?: boolean }) {
   return (
-    <div className="auth-layout">
+    <div className={lake ? 'auth-layout lake-layout' : 'auth-layout wave-layout'}>
       <Header />
-      <div className="panorama"><Lake /></div>
+      <div className="panorama" aria-hidden="true">{lake && <Lake />}</div>
       <main className="auth-main"><Outlet /></main>
     </div>
   )
 }
 
-function PasswordField({ mode }: { mode: 'login' | 'signup' | 'reset' }) {
+function PasswordField({ mode, invalid, onEdit }: { mode: 'login' | 'signup' | 'reset'; invalid: boolean; onEdit: () => void }) {
   const [visible, setVisible] = useState(false)
   const login = mode === 'login'
   return (
@@ -36,9 +40,9 @@ function PasswordField({ mode }: { mode: 'login' | 'signup' | 'reset' }) {
         {login && <Link to="/forgot-password">Forgot password?</Link>}
       </div>
       <div className="password-box">
-        <input type={visible ? 'text' : 'password'} id="password" name="password" required
+        <input type={visible ? 'text' : 'password'} id="password" name="password" required aria-invalid={invalid}
           autoComplete={login ? 'current-password' : 'new-password'} minLength={login ? undefined : 10} aria-describedby={login ? undefined : 'password-note'} maxLength={128}
-          placeholder={login ? 'Enter your password' : 'At least 10 characters'} />
+          placeholder={login ? 'Enter your password' : mode === 'signup' ? 'At least 10 characters' : 'Create a password'} onChange={onEdit} />
         <button type="button" aria-label={visible ? 'Hide password' : 'Show password'}
           onClick={() => setVisible(!visible)}><Icon name={visible ? 'hidden' : 'eye'} size={20} /></button>
       </div>
@@ -55,15 +59,17 @@ export function AuthForm({ mode }: { mode: keyof typeof modes }) {
   const catalog = useCatalog()
   const plan = matchPlan(catalog.data, new URLSearchParams(location.search).get('plan'))
   const choice = plan ? '?plan=' + plan.id : location.search
-  const destination = (current: string) => plan?.amount && plan.name !== current ? '/billing?select=' + plan.id : '/dashboard'
+  const destination = (user: { plan: string; role: string }) =>
+    user.role === 'admin' ? '/admin' : plan?.amount && plan.name !== user.plan ? '/billing?select=' + plan.id : '/dashboard'
   const { title, action } = modes[mode]
   const [message, setMessage] = useState('')
+  const [badField, setBadField] = useState<'' | 'email' | 'password'>('')
   const [busy, setBusy] = useState(false)
   const [sent, setSent] = useState(false)
   const token = location.hash.slice(1)
   const invalidLink = mode === 'reset' && !/^[\w-]{43}$/.test(token)
 
-  if (session.data && (mode === 'login' || mode === 'signup')) return <Navigate to={destination(session.data.plan)} replace />
+  if (session.data && (mode === 'login' || mode === 'signup')) return <Navigate to={destination(session.data)} replace />
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -71,25 +77,33 @@ export function AuthForm({ mode }: { mode: keyof typeof modes }) {
     const data = new FormData(event.currentTarget)
     const address = email.safeParse(data.get('email'))
     const password = data.get('password')
-    if (mode !== 'reset' && !address.success) return setMessage('Enter a valid email address.')
+    if (mode !== 'reset' && !address.success) {
+      setBadField('email')
+      return setMessage('Enter a valid email address.')
+    }
     if (mode !== 'forgot' && (typeof password !== 'string' || password.length < 10)) {
+      setBadField('password')
       return setMessage(mode === 'login' ? 'The email or password is incorrect.' : 'Use at least 10 characters for your password.')
     }
+    setBadField('')
     setMessage('')
     setBusy(true)
     try {
       if (mode === 'forgot') {
         await api('auth/forgot', { email: address.data })
         setSent(true)
+        toast.success('Reset link sent.')
       } else if (mode === 'reset') {
         await api('auth/reset', { token, password })
         await replaceSession(client, null)
+        toast.success('Password updated.')
         navigate('/login', { replace: true, state: { updated: true } })
       } else {
         const result = await api('auth/' + mode, { email: address.data, password })
         const user = account.parse(result.data)
         await replaceSession(client, user)
-        navigate(destination(user.plan), { replace: true })
+        toast.success(mode === 'signup' ? 'Account created!' : 'Welcome back!')
+        navigate(destination(user), { replace: true })
       }
     } catch (error) {
       setMessage(error instanceof Error ? error.message : 'Please try again.')
@@ -125,9 +139,10 @@ export function AuthForm({ mode }: { mode: keyof typeof modes }) {
           {mode !== 'reset' && <div>
             <label className="auth-label" htmlFor="email">Email address</label>
             <input type="email" id="email" name="email" defaultValue={mode === 'forgot' ? session.data?.email : undefined} required maxLength={254}
-              autoCapitalize="none" autoComplete="username" placeholder="you@example.com" />
+              aria-invalid={badField === 'email'} onChange={() => { if (badField === 'email') setBadField('') }}
+              autoCapitalize="none" autoComplete={mode === 'signup' ? 'email' : 'username'} placeholder="you@example.com" />
           </div>}
-          {mode !== 'forgot' && <PasswordField mode={mode} />}
+          {mode !== 'forgot' && <PasswordField mode={mode} invalid={badField === 'password'} onEdit={() => { if (badField === 'password') setBadField('') }} />}
           {message && <div role="alert" className="form-error">
             {message} {mode === 'reset' && <Link to="/forgot-password">Get a new link</Link>}
           </div>}

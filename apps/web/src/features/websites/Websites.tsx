@@ -1,12 +1,15 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { toast } from 'react-hot-toast'
 import type { Account } from '@flowpilot/shared/accounts'
 import { accessPlan, schedules, supportsSchedule, type Plan, type Interval } from '@flowpilot/shared/plans'
 import { website, type WebsiteInfo, type WebsiteInput } from '@flowpilot/shared/websites'
 import { useCatalog } from '../plans/catalog.ts'
 import { Icon } from '../../components/Icon.tsx'
-import { Lake } from '../../components/Lake.tsx'
+import { Woodcut } from '../../components/Woodcut.tsx'
+import { Pagination, useDebounce } from '../../components/Pagination.tsx'
+import { Skeleton } from '../../components/Skeleton.tsx'
 import { api, ApiError, getSession, sessionKey } from '../auth/api.ts'
 import { dueLabel, refreshAfter, timeLabel } from '../audits/timing.ts'
 import './websites.css'
@@ -18,6 +21,8 @@ type EditorProps = {
   count: number
   plan: Plan
   saving: boolean
+  serverError?: string
+  clearError?: () => void
   cancel?: () => void
   save: (data: WebsiteInput) => void
 }
@@ -35,7 +40,7 @@ function looksPublic(input: string) {
   }
 }
 
-function SiteEditor({ site, owner, draft, count, plan, saving, cancel, save }: EditorProps) {
+function SiteEditor({ site, owner, draft, count, plan, saving, serverError, clearError, cancel, save }: EditorProps) {
   const catalog = useCatalog()
   const [url, setUrl] = useState(draft?.url ?? site?.url ?? '')
   const initial = draft?.intervalMinutes ?? site?.intervalMinutes ?? 1440
@@ -47,6 +52,7 @@ function SiteEditor({ site, owner, draft, count, plan, saving, cancel, save }: E
     if (openedByUser) address.current?.focus()
   }, [openedByUser])
   const unchanged = site?.url === url.trim() && site.intervalMinutes === minutes
+  const errorText = invalid ? 'Enter a public domain like example.com, without a login or custom port.' : serverError
   function submit(event: FormEvent) {
     event.preventDefault()
     if (!looksPublic(url.trim())) {
@@ -60,11 +66,11 @@ function SiteEditor({ site, owner, draft, count, plan, saving, cancel, save }: E
   return (
     <form noValidate className="site-editor" onSubmit={submit} aria-busy={saving}>
       <div>
-        <label className="field" htmlFor="website"><Icon name="globe" /> Website URL</label>
-        <input id="website" ref={address} required type="text" inputMode="url" autoCapitalize="none"
+        <label className="field" htmlFor={site ? 'website-edit' : 'website'}><Icon name="globe" /> Website URL</label>
+        <input id={site ? 'website-edit' : 'website'} ref={address} required type="text" inputMode="url" autoCapitalize="none"
           autoComplete="url" spellCheck={false} placeholder="example.com or https://example.com" value={url}
-          aria-invalid={invalid} aria-describedby={invalid ? 'url-error' : undefined}
-          onChange={event => { setUrl(event.target.value); setInvalid(false) }} disabled={saving} maxLength={2048} />
+          aria-invalid={Boolean(errorText)} aria-describedby={errorText ? 'url-error' : undefined}
+          onChange={event => { setUrl(event.target.value); setInvalid(false); clearError?.() }} disabled={saving} maxLength={2048} />
       </div>
       <fieldset disabled={saving}>
         <legend className="field"><Icon name="clock" /> Audit interval</legend>
@@ -100,8 +106,23 @@ function SiteEditor({ site, owner, draft, count, plan, saving, cancel, save }: E
           {saving ? 'Saving…' : site ? 'Save changes' : 'Add website'}
         </button>
       </div>
-      {invalid && <p role="alert" id="url-error" className="form-error">Enter a public domain like example.com, without a login or custom port.</p>}
+      {errorText && <p role="alert" id="url-error" className="form-error">{errorText}</p>}
     </form>
+  )
+}
+
+function Modal({ busy, close, label, children }: { busy: boolean; close: () => void; label: string; children: React.ReactNode }) {
+  const ref = useRef<HTMLDialogElement>(null)
+  useEffect(() => {
+    const dialog = ref.current!
+    dialog.showModal()
+    return () => dialog.close()
+  }, [])
+  return (
+    <dialog ref={ref} className="bill-dialog site-modal" aria-labelledby={label}
+      onCancel={event => busy ? event.preventDefault() : close()}>
+      {children}
+    </dialog>
   )
 }
 
@@ -119,15 +140,15 @@ function LastAudit({ site }: { site: WebsiteInfo }) {
       {site.score}
     </span>}
     <div>
-      {site.score != null ? <strong>Last score<span className="sr-only"> {site.score} of 100</span></strong>
+      {site.score != null ? <strong>{site.limited ? 'Limited coverage' : 'Last score'}<span className="sr-only"> {site.score} of 100</span></strong>
         : <strong className="form-error">Audit failed</strong>}
       <time dateTime={site.lastRunAt}>{dueLabel(site.lastRunAt)}</time>
     </div>
   </div>
 }
 
-function SiteRow({ site, locked, pending, edit, toggle }: {
-  site: WebsiteInfo; locked: boolean; pending: boolean; edit: () => void; toggle: () => void
+function SiteRow({ site, locked, pending, edit, remove, toggle }: {
+  site: WebsiteInfo; locked: boolean; pending: boolean; edit: () => void; remove: () => void; toggle: () => void
 }) {
   const address = new URL(site.url)
   const label = address.host + (address.pathname === '/' ? '' : address.pathname) + address.search
@@ -143,7 +164,7 @@ function SiteRow({ site, locked, pending, edit, toggle }: {
           <a href={site.url} target="_blank" rel="noreferrer" title={site.url}>
             <span>{label}</span><Icon name="external" size={14} />
           </a>
-          <p>URL reachable · <time dateTime={site.verifiedAt} title={verified.toLocaleString()}>
+          <p>Last verified · <time dateTime={site.verifiedAt} title={verified.toLocaleString()}>
             {verified.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}
           </time></p>
         </div>
@@ -160,9 +181,14 @@ function SiteRow({ site, locked, pending, edit, toggle }: {
           </small>}
       </div>
       <div className="site-actions">
-        <Link className="report-link" to={'/websites/' + site.id}>View report <Icon name="arrow" size={16} /></Link>
-        <button type="button" className="text-button" onClick={edit} disabled={locked}>
-          <Icon name="edit" size={16} /> Edit
+        <Link className="report-link" to={'/websites/' + site.id}>
+          {site.lastRunAt ? 'View report' : site.active ? 'View progress' : 'View details'} <Icon name="arrow" size={16} />
+        </Link>
+        <button type="button" className="text-button" title="Edit website" onClick={edit} disabled={locked}>
+          <Icon name="edit" size={16} /> <span>Edit</span>
+        </button>
+        <button type="button" className="text-button danger" title="Delete website" onClick={remove} disabled={locked}>
+          <Icon name="trash" size={16} /> <span>Delete</span>
         </button>
         <button type="button" className="site-toggle" onClick={toggle} disabled={locked}>
           {pending ? <span className="site-progress" /> : <Icon name={site.paused ? 'play' : 'pause'} size={17} />}
@@ -179,14 +205,19 @@ export function Websites({ user }: { user: Account }) {
   const navigate = useNavigate()
   const [draft, setDraft] = useState(() => location.state?.owner === user.id ? location.state.draft : null)
   const [added, setAdded] = useState('')
-  const [notice, setNotice] = useState('')
   const client = useQueryClient()
   const queryKey = ['websites', user.id]
   const [editor, setEditor] = useState<WebsiteInfo | 'new' | null>(null)
+  const [deleting, setDeleting] = useState<WebsiteInfo | null>(null)
   const [pending, setPending] = useState<string | null>(null)
   const [error, setError] = useState('')
+  const [search, setSearch] = useState('')
+  const debouncedSearch = useDebounce(search, 300)
+  const [paging, setPaging] = useState({ key: '', page: 1 })
+  const page = paging.key === debouncedSearch ? paging.page : 1
+  const setPage = (next: number) => setPaging({ key: debouncedSearch, page: next })
 
-  async function send(path: string, body?: object, method?: 'POST' | 'PATCH') {
+  async function send(path: string, body?: object, method?: 'POST' | 'PATCH' | 'DELETE') {
     try {
       return await api(path, body, method)
     } catch (error) {
@@ -199,27 +230,43 @@ export function Websites({ user }: { user: Account }) {
   }
 
   const sites = useQuery({
-    queryKey,
-    queryFn: async () => website.array().parse((await send('websites')).data),
+    queryKey: [...queryKey, page, debouncedSearch],
+    queryFn: async () => {
+      const params = new URLSearchParams({ page: String(page), limit: '10' })
+      if (debouncedSearch.trim()) params.set('q', debouncedSearch.trim())
+      const res = await send('websites?' + params)
+      return {
+        items: website.array().parse(res.data),
+        meta: res.meta as {
+          page: number; limit: number; total: number; totalPages: number
+          allCount: number; activeCount: number; pausedByPlanCount: number
+        },
+      }
+    },
     retry: false,
     refetchOnWindowFocus: !editor && !pending,
     refetchInterval: query => {
       if (editor || pending) return false
-      const active = query.state.data?.filter(site => !site.paused)
+      const active = query.state.data?.items.filter(site => !site.paused)
       if (!active?.length) return false
       return active.reduce((soonest, site) =>
         Math.min(soonest, refreshAfter(site.nextRunAt, Boolean(site.active), site.retryAt)), 60_000)
     },
   })
-  const count = sites.data?.length ?? 0
+  const rows = sites.data?.items ?? []
+  const meta = sites.data?.meta
+  const count = meta?.allCount ?? rows.length
   const empty = count === 0
   const full = plan.siteLimit !== null && count >= plan.siteLimit
   const used = plan.siteLimit === null ? count + ' added' : count > plan.siteLimit
-    ? (sites.data?.filter(site => !site.paused).length ?? 0) + ' of ' + plan.siteLimit + ' active'
+    ? (meta?.activeCount ?? rows.filter(site => !site.paused).length) + ' of ' + plan.siteLimit + ' active'
     : count + ' of ' + plan.siteLimit + ' used'
+  const faster = rows.filter(row => !row.paused && row.intervalMinutes > plan.minInterval)
+  const frequency = schedules.find(row => row.minutes === plan.minInterval)?.label
   const editing = editor && editor !== 'new' ? editor :
-    draft?.siteId ? sites.data?.find(site => site.id === draft.siteId) : undefined
-  const showForm = empty || editor !== null || !!editing || (!!draft && !full && !draft.siteId)
+    draft?.siteId ? rows.find(site => site.id === draft.siteId) : undefined
+  const addModal = !empty && (editor === 'new' || (!!draft && !full && !draft.siteId))
+  const modalOpen = Boolean(editing) || addModal
   function clearDraft() {
     if (!draft) return
     setDraft(null)
@@ -229,15 +276,38 @@ export function Websites({ user }: { user: Account }) {
   function open(next: typeof editor) {
     setError('')
     clearDraft()
-    setNotice('')
     setAdded('')
+    setDeleting(null)
     setEditor(next)
+  }
+
+  async function removeSite(site: WebsiteInfo) {
+    if (pending) return
+    setPending(site.id)
+    setError('')
+    try {
+      await client.cancelQueries({ queryKey })
+      await send('websites/' + site.id, undefined, 'DELETE')
+      await client.invalidateQueries({ queryKey })
+      client.removeQueries({ queryKey: ['audits', user.id, site.id] })
+      setDeleting(null)
+      toast.success('Website removed.')
+    } catch (error) {
+      if (error instanceof ApiError && ['SITE_NOT_FOUND', 'ACCOUNT_CHANGED'].includes(error.code)) {
+        setDeleting(null)
+        await Promise.all([sites.refetch(), client.invalidateQueries({ queryKey: sessionKey })])
+      }
+      const msg = error instanceof Error ? error.message : 'Please try again.'
+      setError(msg)
+      toast.error(msg)
+    } finally {
+      setPending(null)
+    }
   }
 
   async function save(input: WebsiteInput | { paused: boolean }, site?: WebsiteInfo) {
     if (pending) return
     setAdded('')
-    setNotice('')
     setPending('paused' in input && site ? site.id : 'form')
     setError('')
     try {
@@ -246,18 +316,23 @@ export function Websites({ user }: { user: Account }) {
         ? await send('websites/' + site.id, { ...input, version: site.version }, 'PATCH')
         : await send('websites', input)
       const saved = website.parse(result.data)
-      client.setQueryData<WebsiteInfo[]>(queryKey, (old = []) =>
-        site ? old.map(row => row.id !== site.id ? row : row.url === saved.url ? { ...row, ...saved } : saved) : [...old, saved])
+      await client.invalidateQueries({ queryKey })
       setEditor(null)
       clearDraft()
-      if (!site) setAdded(saved.id)
-      else setNotice('paused' in input ? (saved.paused ? 'Schedule paused.' : 'Schedule resumed.') : 'Website updated.')
+      if (!site) {
+        setAdded(saved.id)
+        toast.success('Website added — first audit queued.')
+      } else {
+        toast.success('paused' in input ? (saved.paused ? 'Schedule paused.' : 'Schedule resumed.') : 'Website updated.')
+      }
     } catch (error) {
       if (error instanceof ApiError && ['SITE_CHANGED', 'SITE_NOT_FOUND', 'SITE_LIMIT', 'ACCOUNT_CHANGED'].includes(error.code)) {
         setEditor(null)
         await Promise.all([sites.refetch(), client.invalidateQueries({ queryKey: sessionKey })])
       }
-      setError(error instanceof Error ? error.message : 'Please try again.')
+      const msg = error instanceof Error ? error.message : 'Please try again.'
+      setError(msg)
+      if ('paused' in input) toast.error(msg)
     } finally {
       setPending(null)
     }
@@ -266,54 +341,85 @@ export function Websites({ user }: { user: Account }) {
   return (
     <>
       <section className="hero sites-hero">
-        <Lake />
+        <Woodcut scene="sail" />
         <div className="verdict">
           <h2>{plan.name} plan</h2>
           <div className="name">Websites</div>
           <p>
             {sites.data && <span>{used}</span>}
-            {(!full || added || showForm) && <Link to="/billing">Manage plan</Link>}
+            {(!full || added || empty) && <Link to="/billing">Manage plan</Link>}
           </p>
         </div>
       </section>
       <section className="site-panel" aria-label="Website management">
-        {sites.isPending && <p role="status">Loading websites…</p>}
+        {sites.isPending && <Skeleton variant="list" />}
         {sites.isError && <div role="alert" className="form-error">{sites.error.message}{' '}
           <button className="text-button" onClick={() => sites.refetch()}>Try again</button></div>}
         {sites.data && <>
           <div className="site-heading">
-            <h2>{editing ? 'Edit website' : empty ? 'Add your first website' : showForm ? 'Add website' : 'Audit schedules'}</h2>
-            {!showForm && !full && <button className="primary" onClick={() => open('new')} disabled={!!pending}>
-              <Icon name="plus" /> Add website
-            </button>}
+            <h2>{empty ? 'Add your first website' : 'Audit schedules'}</h2>
+            <div className="site-toolbar">
+              {(count > 1 || search) && <input id="site-search" name="siteSearch" type="search" autoComplete="off"
+                placeholder="Search websites" aria-label="Search websites" value={search} onChange={e => setSearch(e.target.value)} />}
+              {!empty && !full && <button className="primary" onClick={() => open('new')} disabled={!!pending}>
+                <Icon name="plus" /> Add website
+              </button>}
+            </div>
           </div>
+          {faster.length > 0 && location.state?.planUpdate === plan.name && !modalOpen &&
+            <div className="saved-site">
+              <Icon name="clock" />
+              <span>{plan.name} includes {frequency?.toLowerCase()} audits. Existing schedules have stayed the same.</span>
+              <button className="text-button" onClick={() => open(faster[0])}>Review schedule</button>
+            </div>}
           {empty && <ol className="first-steps">
             <li>Add a public URL</li><li>First audit starts automatically</li><li>Open the report for your score and fixes</li>
           </ol>}
-          {full && !showForm && !added && <div className="limit-message">
-            <span>{plan.name} includes {plan.siteLimit} {plan.siteLimit === 1 ? 'website' : 'websites'}. Edit a URL to replace a site. Pausing keeps its slot.</span>
+          {full && !empty && !added && <div className="limit-message">
+            <span>{plan.name} includes {plan.siteLimit} {plan.siteLimit === 1 ? 'website' : 'websites'}. Edit or delete a site to free a slot.</span>
             <Link to="/billing">Upgrade for more <Icon name="arrow" size={15} /></Link>
           </div>}
-          {showForm && <SiteEditor key={editing?.id ?? 'new'} site={editing} plan={plan} owner={user.id}
-            draft={draft} count={editing ? count : count + 1}
-            saving={pending === 'form'} cancel={empty ? undefined : () => open(null)}
-            save={input => save(input, editing)} />}
+          {empty && <SiteEditor key="new" plan={plan} owner={user.id}
+            draft={draft?.siteId ? undefined : draft} count={1}
+            saving={pending === 'form'} serverError={error} clearError={() => setError('')}
+            save={input => save(input)} />}
           <span className="sr-only" role="status">
             {pending === 'form' ? 'Saving website' : pending ? 'Updating schedule' : ''}
           </span>
           {added && <div className="saved-site" role="status">
-            <Icon name="check" /><span>Website added. {sites.data.find(row => row.id === added)?.active
+            <Icon name="check" /><span>Website added. {rows.find(row => row.id === added)?.active
               ? 'Your first audit is on its way.' : 'Your first audit has finished.'}</span>
             <Link to={'/websites/' + added}>Open live report <Icon name="arrow" size={16} /></Link>
           </div>}
-          {notice && <p className="field-hint" role="status">{notice}</p>}
-          {sites.data.some(row => row.pausedByPlan) && <p className="field-hint">For sites paused by your plan, choose a supported interval and free an active slot before resuming.</p>}
-          {error && <p role="alert" className="form-error">{error}</p>}
-          {!empty && <ul className="site-list">
-            {sites.data.map(site => <SiteRow key={site.id} site={site} locked={!!pending || showForm}
+          {(meta?.pausedByPlanCount ?? 0) > 0 && <p className="field-hint">For sites paused by your plan, choose a supported interval and free an active slot before resuming.</p>}
+          {error && !empty && !modalOpen && !deleting && <p role="alert" className="form-error">{error}</p>}
+          {!empty && !rows.length && debouncedSearch.trim() && <p className="field-hint">No websites match "{debouncedSearch.trim()}".</p>}
+          {!empty && !!rows.length && <ul className="site-list">
+            {rows.map(site => <SiteRow key={site.id} site={site} locked={!!pending}
               pending={pending === site.id} edit={() => open(site)}
+              remove={() => { setError(''); setDeleting(site) }}
               toggle={() => save({ paused: !site.paused }, site)} />)}
           </ul>}
+          {meta && <Pagination page={page} totalPages={meta.totalPages} total={meta.total} pageSize={10} onChange={setPage} />}
+          {modalOpen && <Modal busy={pending === 'form'} close={() => open(null)} label="site-modal-title">
+            <h2 id="site-modal-title">{editing ? 'Edit website' : 'Add website'}</h2>
+            <SiteEditor key={editing?.id ?? 'new-modal'} site={editing} plan={plan} owner={user.id}
+              draft={editing ? (draft?.siteId === editing.id ? draft : undefined) : (draft?.siteId ? undefined : draft)}
+              count={editing ? count : count + 1}
+              saving={pending === 'form'} serverError={error} clearError={() => setError('')}
+              cancel={() => open(null)} save={input => save(input, editing)} />
+          </Modal>}
+          {deleting && <Modal busy={pending === deleting.id} close={() => setDeleting(null)} label="delete-site-title">
+            <h2 id="delete-site-title">Delete {new URL(deleting.url).host}?</h2>
+            <p>Scheduled audits will stop and all saved report history for this website will be removed.</p>
+            {error && <p role="alert" className="form-error">{error}</p>}
+            <div className="site-actions">
+              <button type="button" className="text-button" disabled={pending === deleting.id} onClick={() => setDeleting(null)}>Cancel</button>
+              <button type="button" className="primary danger-btn" disabled={pending === deleting.id} onClick={() => removeSite(deleting)}>
+                {pending === deleting.id ? 'Deleting…' : 'Delete website'}
+              </button>
+            </div>
+          </Modal>}
         </>}
       </section>
     </>

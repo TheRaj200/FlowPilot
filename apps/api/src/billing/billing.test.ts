@@ -104,8 +104,24 @@ describe('one-month orders', () => {
     expect(await get()).toMatchObject({ plan: 'Free', pending: { status: 'failed' } })
     await post(paid(orderId)).expect(200)
     expect((await get()).plan).toBe('Pro')
+    expect((await get()).receipts).toMatchObject([{ orderId, amount: 49900, status: 'paid', plan: 'Pro' }])
+    expect((await other.get()).receipts).toEqual([])
     expect((await other.get()).plan).toBe('Free')
     await post(paid(orderId)).expect(409)
+  })
+
+  it('blocks renewal after a scheduled switch until the owner explicitly undoes it', async () => {
+    const { post, get, ownerId } = await fixture(demo)
+    const orderId = (await post(start())).body.data.orderId
+    await post(paid(orderId)).expect(200)
+    await User.updateOne({ _id: ownerId }, { 'membership.endsAt': new Date(Date.now() + 86400000) })
+    await post({ type: 'cancel', orderId }).expect(200)
+    const res = await post(start()).expect(409)
+    expect(res.body.error.code).toBe('END_SCHEDULED')
+    expect((await get()).plan).toBe('Pro')
+    expect(await BillingOrder.countDocuments()).toBe(1)
+    await post({ type: 'undo', orderId }).expect(200)
+    await post(start()).expect(200)
   })
 
   it('serializes concurrent starts', async () => {
@@ -127,7 +143,16 @@ describe('one-month orders', () => {
       lastStartedAt, nextRunAt: new Date(lastStartedAt.getTime() + 900_000),
       ownerId, slot: i + 1, url: 'https://www.apple.com/?test=' + i, paused: manual && i === 0, intervalMinutes: 15,
     })))
+    await post(start('Pro')).expect(409)
     await post({ type: 'cancel', orderId }).expect(200)
+    expect((await get()).membership.endRequested).toBe(true)
+    expect((await get()).plan).toBe('Business')
+    expect(await Website.countDocuments({ intervalMinutes: 15 })).toBe(40)
+    await post({ type: 'undo', orderId }).expect(200)
+    expect((await get()).membership.endRequested).toBe(false)
+    await post({ type: 'cancel', orderId }).expect(200)
+    await User.updateOne({ _id: ownerId }, { 'membership.endsAt': new Date(0) })
+    await expireDue()
     expect((await get()).plan).toBe('Free')
     expect(await Website.countDocuments({ intervalMinutes: 1440 })).toBe(40)
     expect(await Website.countDocuments({ nextRunAt: new Date(lastStartedAt.getTime() + 86_400_000) })).toBe(40)
@@ -142,7 +167,7 @@ describe('one-month orders', () => {
     expect(await Website.countDocuments({ paused: false })).toBe(1)
   })
 
-  it('revokes pending AI leases on cancellation while keeping the underlying audit', async () => {
+  it('revokes pending AI leases at scheduled expiry while keeping the underlying audit', async () => {
     const { post, ownerId } = await fixture(demo)
     const orderId = (await post(start('Business'))).body.data.orderId
     await post({ type: 'demo', success: true, orderId }).expect(200)
@@ -150,6 +175,9 @@ describe('one-month orders', () => {
     const row = await AuditRun.create({ ownerId, websiteId: site.id, url: site.url, scheduledFor: new Date(),
       status: 'completed', score: 84, ai: { status: 'running', leaseToken: 'expired' } })
     await post({ type: 'cancel', orderId }).expect(200)
+    expect((await AuditRun.findById(row.id))?.ai?.status).toBe('running')
+    await User.updateOne({ _id: ownerId }, { 'membership.endsAt': new Date(0) })
+    await expireDue()
     const after = await AuditRun.findById(row.id).orFail()
     expect(after.ai).toBeUndefined()
     expect(after.score).toBe(84)
@@ -214,8 +242,11 @@ describe('one-month orders', () => {
   })
 
   it('keeps access on failed renewal and adds one calendar month on success', async () => {
-    const { post, get } = await fixture(demo)
+    const { post, get, ownerId } = await fixture(demo)
     await post(paid((await post(start())).body.data.orderId)).expect(200)
+    await post(start()).expect(409)
+    expect(await BillingOrder.countDocuments()).toBe(1)
+    await User.updateOne({ _id: ownerId }, { 'membership.endsAt': new Date(Date.now() + 86400000) })
     const end = (await get()).membership.endsAt
     const next = (await post(start())).body.data.orderId
     await post({ ...paid(next), success: false }).expect(200)

@@ -9,6 +9,12 @@ export const pageFacts = z.object({
   url: z.string(), status: measurement, https: z.boolean(), responseMs: measurement, bytes: measurement,
   title: z.string(), description: z.string(), headings: z.array(measurement).length(6),
   headingSkips: measurement, images: measurement, missingAlt: measurement, structuredData: z.boolean(),
+  source: z.enum(['html', 'rendered', 'limited']).optional(),
+  metadata: z.object({
+    canonical: z.string().nullable(), noindex: z.boolean(), openGraph: z.boolean(),
+    scripts: measurement, styles: measurement, internal: measurement, buttons: measurement,
+    unlabeledButtons: measurement, inputs: measurement, unlabeledInputs: measurement,
+  }).optional(),
 })
 export type PageFacts = z.infer<typeof pageFacts>
 
@@ -24,7 +30,9 @@ const finding = z.object({
 export type Finding = z.infer<typeof finding>
 
 export const report = z.object({
-  version: z.literal(1), score: percent,
+  version: z.union([z.literal(1), z.literal(2)]), score: percent,
+  coverage: z.object({ sitemapUrls: measurement, discoveredPaths: measurement,
+    fromSitemap: measurement, limited: z.boolean() }).optional(),
   categories: z.array(z.object({
     name: z.enum(categories), score: percent.nullable(), passed: measurement, total: measurement,
   })),

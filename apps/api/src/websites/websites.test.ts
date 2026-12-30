@@ -58,10 +58,10 @@ describe('website management on standalone MongoDB', () => {
     const { body: { data } } = await add(apple).expect(201)
     const first = await AuditRun.findOne({ websiteId: data.id }).orFail()
     const finishedAt = new Date()
-    await AuditRun.updateOne({ _id: first.id }, { status: 'completed', score: 0, finishedAt })
-    await AuditRun.create({ ownerId: first.ownerId, websiteId: first.websiteId, url: first.url,
+    await AuditRun.updateOne({ _id: first.id }, { status: 'completed', score: 0, report: { version: 1 }, finishedAt })
+    await AuditRun.create({ _id: '000000000000000000000001', ownerId: first.ownerId, websiteId: first.websiteId, url: first.url,
       scheduledFor: new Date(first.scheduledFor.getTime() + 86400000), status: 'queued' })
-    expect(await list()).toMatchObject([{ active: 'queued', score: 0, lastRunAt: finishedAt.toISOString() }])
+    expect(await list()).toMatchObject([{ active: 'queued', score: 0, limited: true, lastRunAt: finishedAt.toISOString() }])
     expect(await stranger.get(path).then(response => response.body.data)).toEqual([])
     await edit(data.id, { ...microsoft, version: 0 }).expect(200)
     expect((await list())[0]).not.toHaveProperty('score')
@@ -165,5 +165,21 @@ describe('website management on standalone MongoDB', () => {
     await setPlan('Business')
     await add({ ...microsoft, intervalMinutes: 15 }).expect(201)
     expect(await list()).toHaveLength(11)
+  })
+
+  it('deletes a website with its runs, enforces owner scope and reuses the freed slot', async () => {
+    await setPlan('Pro')
+    const first = (await add(apple).expect(201)).body.data
+    const second = (await add(microsoft).expect(201)).body.data
+    await stranger.delete(path + '/' + first.id).set(headers).expect(404)
+    await owner.delete(path + '/' + first.id).set(headers).expect(200)
+    expect(await AuditRun.countDocuments({ websiteId: first.id })).toBe(0)
+    const replacement = (await add({ url: 'https://react.dev/', intervalMinutes: 60 }).expect(201)).body.data
+    expect(await list()).toHaveLength(2)
+    expect((await Website.findById(replacement.id).orFail()).slot).toBe(1)
+    expect((await Website.findById(second.id).orFail()).slot).toBe(2)
+    const paged = (await owner.get(path + '?page=1&limit=1&q=react').expect(200)).body
+    expect(paged.data).toHaveLength(1)
+    expect(paged.meta).toMatchObject({ page: 1, limit: 1, total: 1, totalPages: 1, allCount: 2 })
   })
 })

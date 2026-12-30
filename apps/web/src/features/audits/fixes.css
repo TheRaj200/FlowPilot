@@ -18,7 +18,7 @@
 }
 .fix summary::-webkit-details-marker { display:none; }
 .fix summary strong { font-size:clamp(17px,1.4vw,22px); font-weight:660; letter-spacing:-.025em; line-height:1.25; }
-.fix-rank { padding-top:4px; font:450 30px/1 "Newsreader Variable",Georgia,serif; color:var(--muted); }
+.fix-rank { padding-top:4px; font:400 30px/1 var(--display); color:var(--muted); }
 .fix[open] .fix-rank, .fix-source a, .fix-verify svg { color:var(--pine); }
 .fix[open] summary svg { transform:rotate(180deg); }
 .fix summary svg { transition:transform .22s var(--ease); }

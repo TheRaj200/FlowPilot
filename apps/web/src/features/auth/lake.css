@@ -1,0 +1,55 @@
+/* Login and registration keep the original illustrated account layout. */
+.lake-layout {
+  --gutter:max(1rem,4vw);
+  --body:"Hanken Grotesk Variable","Segoe UI",sans-serif;
+  --display:"Newsreader Variable",Georgia,serif;
+  font-family:var(--body);
+  letter-spacing:-.015em;
+  font-weight:500;
+}
+.lake-layout .brand { letter-spacing:-.044em; font-weight:800; }
+.lake-layout .auth-content h1 {
+  font-size:clamp(44px,4.4vw,59px);
+  font-weight:465;
+  letter-spacing:-.043em;
+  margin-left:-.035em;
+}
+.lake-layout .panorama { container-type:size; }
+.lake, .lake .hills { position:absolute; inset:0; pointer-events:none; }
+.lake {
+  width:max(160cqw,201cqh);
+  height:100%;
+  left:auto;
+  right:min(0px,calc(50cqw - 48cqh));
+  overflow:hidden;
+  animation:rise 1.05s var(--ease);
+}
+.lake .hills { background-size:100% 100%; transition:opacity .64s var(--ease); }
+.lake .day { background-image:url('../../assets/lake-small-light.webp'); }
+.lake .night { background-image:url('../../assets/lake-small-dark.webp'); opacity:0; }
+.lake .boat {
+  --mast:#27453e;
+  --sail:#ca4727;
+  --hull:#092f2a;
+  position:absolute;
+  width:5.3%;
+  left:72%;
+  top:79%;
+  animation:sail 17s ease-in-out infinite alternate;
+}
+.lake .reflection { animation:ripple 2.5s ease-in-out infinite alternate; }
+.lake .flock { position:absolute; width:8%; left:60%; top:23%; color:#27453e; animation:soar 21s ease-in-out infinite alternate; transition:opacity .6s; }
+:root[data-theme="dark"] .lake .day, :root[data-theme="dark"] .lake .flock { opacity:0; }
+:root[data-theme="dark"] .lake .night { opacity:1; }
+:root[data-theme="dark"] .lake .boat { --mast:#dce1c4; --sail:#eae1c1; --hull:#041e1d; }
+@keyframes sail { from { transform:translateX(-75%) } to { transform:translateX(90%) } }
+@keyframes ripple { from { opacity:.6 } to { opacity:.1; transform:translateX(2px) } }
+@keyframes soar { from { transform:translate(-27%,0) } to { transform:translate(53%,-20%) } }
+@media(max-width:800px) {
+  .lake-layout .auth-content h1 { font-size:clamp(38px,10vw,48px); }
+  .lake { width:122%; right:0; }
+  .lake .day { background-image:url('../../assets/lake-mid-light.webp'); }
+  .lake .night { background-image:url('../../assets/lake-mid-dark.webp'); }
+  .lake .boat { width:4.4%; left:62%; top:73%; }
+  .lake .flock { width:12%; left:37%; top:22%; }
+}

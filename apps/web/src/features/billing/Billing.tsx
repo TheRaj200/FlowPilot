@@ -1,19 +1,21 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { billingView, checkout, type BillingView } from '@flowpilot/shared/billing'
+import { toast } from 'react-hot-toast'
+import { billingView, checkout, isUpgrade, type BillingView } from '@flowpilot/shared/billing'
 import { schedules } from '@flowpilot/shared/plans'
 import type { Account } from '@flowpilot/shared/accounts'
 import { api, ApiError, getSession, sessionKey } from '../auth/api.ts'
 import { Icon } from '../../components/Icon.tsx'
-import { Lake } from '../../components/Lake.tsx'
+import { Woodcut } from '../../components/Woodcut.tsx'
+import { Skeleton } from '../../components/Skeleton.tsx'
 import { openCheckout } from './razorpay.ts'
 import { matchPlan } from '../plans/catalog.ts'
 import { afterBilling, replacesOrder, reportPath, type Intent } from './journey.ts'
+import { date, Membership, Payments } from './Membership.tsx'
 import { price } from './price.ts'
 import './billing.css'
 
-const date = (value: string) => new Date(value).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })
 
 function Confirm({ action, data, close, submit }: {
   action: Intent; data: BillingView; close: () => void; submit: (success: boolean) => void
@@ -30,7 +32,7 @@ function Confirm({ action, data, close, submit }: {
   const replacing = replacesOrder(data.pending, action)
   const renewing = current && current.offer.id === selected?.id
   const title = selected ? (renewing ? 'Renew ' : '') + selected.name + (renewing ? '?' : ' checkout') :
-    action.type === 'discard' ? 'Cancel checkout?' : 'Switch to Free?'
+    action.type === 'discard' ? 'Cancel checkout?' : action.type === 'undo' ? 'Keep renewal available?' : 'Switch to Free at expiry?'
   return (
     <dialog className="bill-dialog" ref={ref} onCancel={close} aria-labelledby="confirm-title">
       <p className="mode-caption">{demo ? 'Local demo' : 'Razorpay Test Mode'}</p>
@@ -39,12 +41,13 @@ function Confirm({ action, data, close, submit }: {
       {selected ? <>
         <p className="bill-amount">{price(selected.amount)} <small>/ month</small></p>
         <p>{renewing ? 'One month will be added after ' + date(current.endsAt) + '. New limits apply immediately.' :
-          current ? 'This replaces your current plan immediately. Unused days do not carry over. Extra sites are paused.' :
+          current ? 'This replaces your current plan immediately. Unused days do not carry over.' :
           'One month of access starts when payment is confirmed.'} No auto-debit.</p>
       </> : <p>{action.type === 'discard' ? 'Your current plan stays unchanged.' :
-        'Paid access ends immediately without a refund. One active website keeps a daily schedule. Other sites are paused. History stays saved.'}</p>}
+        action.type === 'undo' ? 'You can renew manually in the final seven days. No payment will be taken.' :
+        'Your benefits stay active until ' + date(current!.endsAt) + '. Then one active site keeps a daily schedule. Extra sites pause and reports stay saved.'}</p>}
       <button className="primary" onClick={() => submit(true)}>
-        {selected ? demo ? 'Simulate payment' : 'Open Razorpay' : action.type === 'discard' ? 'Cancel checkout' : 'Downgrade to Free'}<Icon name="arrow" />
+        {selected ? demo ? 'Simulate payment' : 'Open Razorpay' : action.type === 'discard' ? 'Cancel checkout' : action.type === 'undo' ? 'Undo change' : 'Schedule change'}<Icon name="arrow" />
       </button>
       <div className="bill-dialog-links">
         <button className="text-button" onClick={close}>Go back</button>
@@ -147,9 +150,13 @@ export function Billing({ user }: { user: Account }) {
       } else result = await send(action)
       const next = billingView.parse(result.data)
       client.setQueryData(key, next)
-      if (action.type === 'discard' && !next.pending) setNotice('Checkout cancelled. Your plan is unchanged.')
+      if (action.type === 'cancel') { setNotice('Your current plan stays active until expiry.'); toast.success('Switch to Free scheduled.') }
+      if (action.type === 'undo') { setNotice('Scheduled change removed. Renewal remains manual.'); toast.success('Scheduled change cancelled.') }
+      if (action.type === 'discard' && !next.pending) { setNotice('Checkout cancelled. Your plan is unchanged.'); toast.success('Checkout cancelled.') }
     } catch (error) {
-      setError(error instanceof Error ? error.message : 'Please refresh and try again.')
+      const msg = error instanceof Error ? error.message : 'Please refresh and try again.'
+      setError(msg)
+      toast.error(msg)
       await query.refetch()
       if (error instanceof ApiError && error.code === 'PRICE_CHANGED') void client.invalidateQueries({ queryKey: ['plans'] })
     } finally {
@@ -157,28 +164,31 @@ export function Billing({ user }: { user: Account }) {
     }
   }
 
-  if (query.isPending) return <p className="message" role="status">Loading billing…</p>
+  if (query.isPending) return <Skeleton variant="billing" />
   if (!data) return <div className="message" role="alert">Could not load billing.{' '}
     <button className="text-button" onClick={() => query.refetch()}>Try again</button></div>
+  const available = current ? data.catalog.filter(next => isUpgrade(current.offer, next)) : data.catalog.filter(next => next.amount > 0)
+  const payment = data.receipts?.find(receipt => receipt.orderId === current?.orderId)
   const message = pending?.status === 'failed' ? 'Payment failed. Your current plan is unchanged.' :
     pending?.status === 'authorized' ? 'Waiting for capture. Refresh status before trying another payment.' :
     pending ? 'Checkout incomplete. Your current plan is unchanged.' : notice
   return (
     <>
       <section className="hero billing-hero">
-        <Lake />
+        <Woodcut scene="bridge" />
         <div className="verdict">
-          <h2>Current plan</h2>
+          <h2 className="paid-caption">Current plan <span>Active</span></h2>
           <div className={'name' + (data.plan.length > 10 ? ' long-name' : '')} key={data.plan}>{data.plan}</div>
-          <p>{current ? price(current.offer.amount) + ' paid · Until ' + date(current.endsAt) :
+          <p>{current ? price(current.offer.amount) + ' paid' + (payment ? ' on ' + date(payment.paidAt) : '') :
             data.provider === 'razorpay' ? 'Razorpay Test Mode · No real charges' : data.provider === 'demo' ? 'Local demo · No real charges' : 'Checkout unavailable'}</p>
         </div>
       </section>
       <section className="billing-body" aria-busy={busy} aria-label="Subscription settings">
+        {current && <Membership now={query.dataUpdatedAt} data={data} blocked={blocked} choose={setIntent} />}
         <div className="billing-heading">
-          <div><h2>Monthly plans</h2>
-            <p className="renewal-note">Renew manually · No auto-debit{current && (data.provider === 'razorpay' ? ' · Razorpay Test Mode, no real charges' :
-              data.provider === 'demo' ? ' · Local demo, no real charges' : ' · Checkout unavailable')}</p>
+          <div><h2>{current ? available.length ? 'Available upgrades' : 'Subscription options' : 'Monthly plans'}</h2>
+            <p className="renewal-note">{current ? data.provider === 'razorpay' ? 'Razorpay Test Mode · No real charges' :
+              data.provider === 'demo' ? 'Local demo · No real charges' : 'Checkout unavailable' : 'One month at a time · No auto-debit'}</p>
           </div>
           <div className="billing-links">
             {pending && <button className="text-button" disabled={blocked} onClick={() => run({ type: 'refresh', orderId: pending.orderId })}>
@@ -186,10 +196,12 @@ export function Billing({ user }: { user: Account }) {
             {location.state?.draft && location.state.owner === user.id &&
               <Link to="/dashboard" state={location.state}><Icon name="back" size={16} />Back to website</Link>}
             {report && <Link to={report}><Icon name="back" size={16} />Back to report</Link>}
-            <Link to="/plans">Plan finder <Icon name="arrow" size={16} /></Link>
+            <Link to="/plans">Compare plans <Icon name="arrow" size={16} /></Link>
           </div>
         </div>
-        {current && <p className="renewal-note">Switching ends your current plan immediately. Unused days expire and extra websites pause. Reports stay saved.</p>}
+        {current && chosen && !available.includes(chosen) && chosen.id !== current.offer.id &&
+          <p className="renewal-note">{chosen.id === 'Free' ? 'Manage your switch to Free under Manage subscription.' :
+            'This option removes benefits. Choose it when your paid term ends.'}</p>}
         {params.has('select') && !chosen && <p className="form-error" role="alert">That plan is no longer available. Choose another option below.</p>}
         {query.isError ? <p role="alert" className="form-error">Billing may be out of date.{' '}
           <button className="text-button" onClick={() => query.refetch()}>Try again</button>
@@ -204,13 +216,12 @@ export function Billing({ user }: { user: Account }) {
             <button className="danger" disabled={blocked} onClick={() => setIntent({ type: 'discard', orderId: pending.orderId })}>Cancel checkout</button>
           </>}
         </div>}
-        <div className="tiers">
-          {[...data.catalog].sort((a, b) => Number(b === chosen) - Number(a === chosen)).map(plan => {
-            const active = current ? current.offer.id === plan.id : data.plan === plan.name
+        {!!available.length && <div className={'tiers purchase-options' + (current ? ' upgrades' : '')}>
+          {[...available].sort((a, b) => Number(b === chosen) - Number(a === chosen)).map(plan => {
             const interval = schedules.find(item => item.minutes === plan.minInterval)?.label
             return (
-              <article key={plan.id} className={'tier' + (chosen === plan ? ' chosen-tier' : '')} aria-current={active || undefined}>
-                <h3>{plan.name}{active && <span><Icon name="check" size={14} />Current</span>}{chosen === plan && !active && <span>Selected</span>}</h3>
+              <article key={plan.id} className={'tier' + (chosen === plan ? ' chosen-tier' : '')}>
+                <h3>{plan.name}{chosen === plan && <span>Selected</span>}</h3>
                 <p className="bill-amount">{price(plan.amount)} <small>/ month</small></p>
                 <ul>
                   <li><Icon name="globe" />{plan.siteLimit ?? 'Unlimited'} {plan.siteLimit === 1 ? 'website' : 'websites'}</li>
@@ -218,19 +229,16 @@ export function Billing({ user }: { user: Account }) {
                   <li><Icon name="feather" />{plan.ai ? 'AI suggestions' : 'Audit reports'}</li>
                   {plan.priority && <li><Icon name="plus" />Priority queue</li>}
                 </ul>
-                {current && !plan.amount && <button className="text-button downgrade" disabled={blocked || pending?.status === 'authorized'}
-                  onClick={() => setIntent({ type: 'cancel', orderId: current.orderId })}>Downgrade to Free</button>}
                 {plan.amount > 0 && <button className="primary" disabled={blocked || pending?.status === 'authorized'}
                   onClick={() => setIntent({ type: 'checkout', offer: plan })}>
                   {pending?.offer.id === plan.id && pending.offer.version === plan.version ? 'Resume ' + plan.name :
-                    (active ? 'Renew ' : current ? 'Switch to ' : 'Choose ') + plan.name}<Icon name="arrow" size={17} />
+                    (current ? 'Upgrade to ' : 'Choose ') + plan.name}<Icon name="arrow" size={17} />
                 </button>}
               </article>
             )
           })}
-        </div>
-        {current && !data.catalog.some(row => row.id === current.offer.id) &&
-          <p className="renewal-note">Your plan is no longer sold. Choose an available plan when access ends.</p>}
+        </div>}
+        <Payments rows={data.receipts ?? []} />
       </section>
       {intent && !blocked && <Confirm action={intent} data={data} close={() => setIntent(null)} submit={result => run(intent, result)} />}
     </>

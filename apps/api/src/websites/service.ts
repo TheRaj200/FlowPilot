@@ -42,35 +42,68 @@ function view(site: InstanceType<typeof Website>, run?: Run | null) {
   }
 }
 
-type RecentRun = Run & Pick<InstanceType<typeof AuditRun>, 'finishedAt' | 'url' | 'score'>
+type RecentRun = Run & Pick<InstanceType<typeof AuditRun>, 'finishedAt' | 'url' | 'score'> & { limited?: boolean }
+const escapeRegex = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 
-export async function listSites(actor: Account) {
+export async function listSites(actor: Account, options?: { page: number; limit: number; q?: string }) {
   // Mongo doesn't cast aggregate filters. Use the schema to cast the authenticated owner.
   const { ownerId } = Website.castObject({ ownerId: actor.id })
-  // One open run at most per site, so two records include the last finished run even while checking.
-  const rows = await Website.aggregate<{ recent: RecentRun[] }>([
-    { $match: { ownerId } }, { $sort: { slot: 1 } },
-    { $lookup: {
-      from: AuditRun.collection.name, localField: '_id', foreignField: 'websiteId', as: 'recent',
-      pipeline: [
-        { $match: { ownerId } }, { $sort: { _id: -1 } }, { $limit: 2 },
-        { $project: { status: 1, retryAt: 1, finishedAt: 1, url: 1, score: 1 } },
-      ],
-    } },
+  const match: Record<string, unknown> = { ownerId }
+  const q = options?.q?.trim()
+  if (q) match.url = { $regex: escapeRegex(q), $options: 'i' }
+
+  const skip = options ? (options.page - 1) * options.limit : 0
+  const [rows, counts] = await Promise.all([
+    Website.aggregate<{ recent: RecentRun[] }>([
+      { $match: match }, { $sort: { slot: 1 } },
+      ...(options ? [{ $skip: skip }, { $limit: options.limit }] : []),
+      // One open run at most per site, so two records include the last finished run even while checking.
+      { $lookup: {
+        from: AuditRun.collection.name, localField: '_id', foreignField: 'websiteId', as: 'recent',
+        pipeline: [
+          { $match: { ownerId } }, { $sort: { createdAt: -1, scheduledFor: -1 } }, { $limit: 2 },
+          { $project: {
+            status: 1, retryAt: 1, finishedAt: 1, url: 1, score: 1,
+            limited: { $ifNull: ['$report.coverage.limited', { $eq: ['$report.version', 1] }] },
+          } },
+        ],
+      } },
+    ]),
+    options ? Promise.all([
+      Website.countDocuments(match),
+      Website.countDocuments({ ownerId: actor.id }),
+      Website.countDocuments({ ownerId: actor.id, paused: false }),
+      Website.countDocuments({ ownerId: actor.id, pausedByPlan: true }),
+    ]) : null,
   ])
-  return rows.map(({ recent, ...record }) => {
+
+  const data = rows.map(({ recent, ...record }) => {
     const site = Website.hydrate(record)
     const last = recent.find(run => run.status === 'completed' || run.status === 'failed')
     const summary = last?.finishedAt && last.url === publicAddress(site.url)
-      ? { lastRunAt: last.finishedAt.toISOString(), score: last.status === 'completed' ? last.score : null }
+      ? { lastRunAt: last.finishedAt.toISOString(), limited: last.limited, score: last.status === 'completed' ? last.score : null }
       : {}
-    return { ...view(site, recent[0]), ...summary }
+    return { ...view(site, recent.find(run => run.status === 'queued' || run.status === 'running')), ...summary }
   })
+  if (!options || !counts) return { data }
+  const [total, allCount, activeCount, pausedByPlanCount] = counts
+  return {
+    data,
+    meta: {
+      page: options.page, limit: options.limit, total,
+      totalPages: Math.max(1, Math.ceil(total / options.limit)),
+      allCount, activeCount, pausedByPlanCount,
+    },
+  }
 }
 
 async function nextSlot(ownerId: string, limit: number | null) {
-  const last = await Website.findOne({ ownerId }).sort({ slot: -1 }).select('slot').lean()
-  const slot = (last?.slot ?? 0) + 1
+  const rows = await Website.find({ ownerId }).sort({ slot: 1 }).select('slot').lean()
+  let slot = 1
+  for (const row of rows) {
+    if (row.slot === slot) slot++
+    else if (row.slot > slot) break
+  }
   if (limit !== null && slot > limit) throw new SiteConflict('SITE_LIMIT')
   return slot
 }
@@ -142,5 +175,14 @@ export async function updateSite(actor: Account, id: string, input: WebsiteChang
       if (duplicateKey(error) === 'url') throw new SiteConflict('DUPLICATE_SITE')
       throw error
     }
+  })
+}
+
+export async function removeSite(actor: Account, id: string) {
+  return saveFor(actor, async () => {
+    const deleted = await Website.findOneAndDelete({ _id: id, ownerId: actor.id })
+    if (!deleted) throw new SiteConflict('SITE_NOT_FOUND', 404)
+    await AuditRun.deleteMany({ ownerId: actor.id, websiteId: id })
+    return { id: deleted.id }
   })
 }

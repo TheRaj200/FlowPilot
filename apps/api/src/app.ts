@@ -12,6 +12,7 @@ import { BillingError, type Gateway } from './billing/gateway.ts'
 export function createApp(isReady = databaseReady, auth?: AuthConfig, gateway?: Gateway) {
   const app = express()
   app.disable('x-powered-by')
+  if (auth && !['127.0.0.1', 'localhost'].includes(new URL(auth.origin).hostname)) app.set('trust proxy', 1)
   app.use(helmet({
     crossOriginOpenerPolicy: { policy: gateway?.provider === 'razorpay' ? 'same-origin-allow-popups' : 'same-origin' },
     contentSecurityPolicy: { directives: {
@@ -43,7 +44,7 @@ export function createApp(isReady = databaseReady, auth?: AuthConfig, gateway?: 
   })
 
   api.post('/webhooks/razorpay', express.raw({ type: 'application/json', limit: '128kb', inflate: false }),
-    webhook(gateway, isReady))
+    webhook(gateway, isReady, auth?.sendPurchase))
 
   api.use(['/auth', '/admin', '/websites', '/billing'], (_req, res, next) => {
     res.set('Cache-Control', 'no-store')
@@ -57,7 +58,7 @@ export function createApp(isReady = databaseReady, auth?: AuthConfig, gateway?: 
     api.use(accountRoutes(auth))
     api.use('/admin/plans', adminPlans())
     api.use('/websites', websiteRoutes())
-    api.use('/billing', billingRoutes(gateway))
+    api.use('/billing', billingRoutes(gateway, auth.sendPurchase))
   }
 
   app.use('/api/v1', api)

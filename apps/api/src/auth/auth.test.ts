@@ -3,6 +3,7 @@ import { beforeAll, afterAll, beforeEach, describe, expect, it } from 'vitest'
 import { MongoMemoryServer } from 'mongodb-memory-server-core'
 import request, { type Response } from 'supertest'
 import { Session, User } from '@flowpilot/database/accounts'
+import { BillingOrder } from '@flowpilot/database/billing'
 import { connectDatabase, disconnectDatabase } from '@flowpilot/database/connection'
 import { binary } from '../../../../scripts/mongo.ts'
 import { createApp } from '../app.ts'
@@ -146,6 +147,9 @@ describe('account lifecycle with isolated MongoDB', () => {
     const list = await request(app).get(adminPath).set('Cookie', jar(admin)).expect(200)
     expect(list.body.data).toHaveLength(2)
     expect(list.text).not.toContain('passwordHash')
+    const paged = await request(app).get(adminPath + '?page=1&limit=1&q=example&status=Active').set('Cookie', jar(admin)).expect(200)
+    expect(paged.body.data).toHaveLength(1)
+    expect(paged.body.meta).toMatchObject({ page: 1, limit: 1, total: 2, totalPages: 2 })
     const disable = (id: string, cookie: string) => request(app)
       .post(adminPath + '/' + id + '/disable').set(headers).set('Cookie', cookie).send({})
     await disable(admin.body.data.id, jar(admin)).expect(403)
@@ -154,5 +158,30 @@ describe('account lifecycle with isolated MongoDB', () => {
     expect((await session(jar(user))).body.data).toBeNull()
     await post('refresh', {}, jar(user)).expect(401)
     await post('login', details).expect(401)
+    await request(app).post(adminPath + '/' + user.body.data.id + '/enable').set(headers).set('Cookie', jar(admin)).send({}).expect(204)
+    const restored = await post('login', details).expect(200)
+    await BillingOrder.create({
+      _id: 'ord_test_1', ownerId: user.body.data.id, provider: 'demo', status: 'paid', open: false, paidAt: new Date(),
+      offer: { id: 'Pro', name: 'Pro', amount: 49900, version: 1, siteLimit: 10, minInterval: 60, ai: true, priority: false, visible: true },
+    })
+    await request(app).get('/api/v1/admin/overview').set('Cookie', jar(restored)).expect(403)
+    const overview = await request(app).get('/api/v1/admin/overview').set('Cookie', jar(admin)).expect(200)
+    expect(overview.body.data.earnings).toMatchObject({ totalRevenue: 49900, monthRevenue: 49900, paidOrders: 1, refundedOrders: 0 })
+    expect(overview.body.data.daily).toHaveLength(7)
+    expect(overview.body.data.recentOrders[0]).toMatchObject({ id: 'ord_test_1', email: details.email, plan: 'Pro', amount: 49900 })
+  })
+
+  it('updates authenticated profile details and password while invalidating other sessions', async () => {
+    const first = jar(await post('signup', details).expect(201))
+    const other = jar(await post('login', details).expect(200))
+    const profile = await request(app).patch('/api/v1/auth/profile').set(headers).set('Cookie', first)
+      .send({ name: 'Raj Admin', email: 'raj.updated@example.org' }).expect(200)
+    expect(profile.body.data).toMatchObject({ name: 'Raj Admin', email: 'raj.updated@example.org' })
+    await request(app).post('/api/v1/auth/password').set(headers).set('Cookie', first)
+      .send({ currentPassword: 'wrong password', newPassword: 'brand new password' }).expect(401)
+    const rotated = jar(await request(app).post('/api/v1/auth/password').set(headers).set('Cookie', first)
+      .send({ currentPassword: details.password, newPassword: 'brand new password' }).expect(200))
+    expect((await session(rotated)).body.data.email).toBe('raj.updated@example.org')
+    expect((await session(other)).body.data).toBeNull()
   })
 })

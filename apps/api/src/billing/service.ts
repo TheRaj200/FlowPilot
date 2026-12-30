@@ -2,9 +2,11 @@ import { randomBytes } from 'node:crypto'
 import { User } from '@flowpilot/database/accounts'
 import { BillingOrder } from '@flowpilot/database/billing'
 import { freshAccount, setMembership, withAccountWrite } from '@flowpilot/database/membership'
-import { offer } from '@flowpilot/shared/billing'
+import { Website } from '@flowpilot/database/websites'
+import { offer, isUpgrade, renewalWindow } from '@flowpilot/shared/billing'
 import { BillingError, type Gateway, type Result } from './gateway.ts'
 import { catalog, quote } from './catalog.ts'
+import type { SendPurchase, PurchaseNotice } from '../mail/brevo.ts'
 
 export function plusMonth(start: Date) {
   const target = new Date(start)
@@ -18,9 +20,19 @@ export function plusMonth(start: Date) {
 
 export async function billingInfo(owner: string, gateway?: Gateway) {
   const user = await freshAccount(await User.findById(owner).orFail())
-  const [pending, offers] = await Promise.all([BillingOrder.findOne({ ownerId: owner, open: true }), catalog()])
+  const [pending, offers, payments, sites, active] = await Promise.all([
+    BillingOrder.findOne({ ownerId: owner, open: true }), catalog(),
+    BillingOrder.find({ ownerId: owner, status: { $in: ['paid', 'refunded'] } }).sort({ createdAt: -1 }).limit(25),
+    Website.countDocuments({ ownerId: owner }), Website.countDocuments({ ownerId: owner, paused: false }),
+  ])
   return {
     provider: gateway && (!pending || pending.provider === gateway.provider) ? gateway.provider : 'unavailable',
+    usage: { sites, active },
+    receipts: payments.map(row => ({
+      orderId: row.id, paymentId: row.paymentId ?? null, plan: row.offer.name, amount: row.offer.amount,
+      status: row.status, provider: row.provider, paidAt: row.paidAt ?? (row.status === 'paid' ? row.updatedAt : row.createdAt),
+      endsAt: row.endsAt ?? null,
+    })),
     plan: user.plan, membership: user.membership ?? null, catalog: offers,
     pending: pending ? { orderId: pending.id, offer: pending.offer, status: pending.status } : null,
   }
@@ -36,6 +48,13 @@ export function begin(owner: string, gateway: Gateway, id: string, version: numb
       return { orderId: pending.id, offer: pending.offer, keyId: gateway.keyId }
     }
     const selected = await quote(id, version)
+    const current = user.membership
+    if (current && selected.id === current.offer.id) {
+      if (current.endRequested) throw new BillingError('END_SCHEDULED')
+      if (current.endsAt.getTime() - Date.now() > renewalWindow) throw new BillingError('RENEWAL_EARLY')
+    } else if (current && !isUpgrade(current.offer, selected)) {
+      throw new BillingError('WAIT_FOR_EXPIRY')
+    }
     const orderId = await gateway.create(selected.amount)
     await BillingOrder.create({ _id: orderId, ownerId: owner, provider: gateway.provider, offer: selected })
     return { orderId, offer: selected, keyId: gateway.keyId }
@@ -45,20 +64,23 @@ export function begin(owner: string, gateway: Gateway, id: string, version: numb
 type Action =
   | { type: 'demo'; success: boolean }
   | { type: 'verify'; paymentId: string; signature: string }
-  | { type: 'cancel' | 'discard' | 'refresh' }
+  | { type: 'cancel' | 'undo' | 'discard' | 'refresh' }
   | { type: 'webhook'; failed: boolean }
 
-export async function reconcile(owner: string, gateway: Gateway, id: string, action: Action) {
+export async function reconcile(owner: string, gateway: Gateway, id: string, action: Action, sendPurchase?: SendPurchase) {
+  let paidNotice: PurchaseNotice | undefined
   await withAccountWrite(owner, async user => {
     if (user.disabledAt && action.type !== 'webhook') throw new BillingError('FORBIDDEN', 403)
     const order = await BillingOrder.findOne({ _id: id, ownerId: owner, provider: gateway.provider })
     if (!order) throw new BillingError('BILLING_CHANGED')
     const current = user.membership
-    if (action.type === 'cancel') {
+    if (action.type === 'cancel' || action.type === 'undo') {
       if (current?.orderId !== id || order.open || await BillingOrder.exists({ ownerId: owner, open: true })) {
         throw new BillingError('BILLING_CHANGED')
       }
-      await setMembership(user, null)
+      // The existing expiry sweep applies Free limits only once paid access ends.
+      await User.updateOne({ _id: user.id, 'membership.orderId': id, writeLease: user.writeLease },
+        { $set: { 'membership.endRequested': action.type === 'cancel' } })
       return
     }
     if (action.type === 'verify' && !gateway.verifyCheckout?.(id, action.paymentId, action.signature)) {
@@ -90,7 +112,16 @@ export async function reconcile(owner: string, gateway: Gateway, id: string, act
       if (current?.orderId !== id) {
         await setMembership(user, { orderId: id, offer: offer.parse(order.offer), endsAt })
       }
-      order.set({ status: 'paid', paymentId: result.paymentId, endsAt, open: false })
+      order.set({ status: 'paid', paymentId: result.paymentId, paidAt: new Date(), endsAt, open: false })
+      paidNotice = {
+        email: user.email,
+        name: user.name ?? null,
+        plan: order.offer.name,
+        amount: order.offer.amount,
+        orderId: id,
+        paymentId: result.paymentId,
+        endsAt,
+      }
     } else if (result.status === 'authorized') {
       order.status = 'authorized'
     } else if (action.type === 'discard') {
@@ -100,4 +131,9 @@ export async function reconcile(owner: string, gateway: Gateway, id: string, act
     }
     await order.save()
   })
+  if (paidNotice && sendPurchase) {
+    await sendPurchase(paidNotice).catch(error => {
+      console.error('Purchase email failed:', error instanceof Error ? error.message : error)
+    })
+  }
 }

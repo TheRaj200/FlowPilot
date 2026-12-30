@@ -1,3 +1,4 @@
+import { createServer } from 'node:http'
 import { setTimeout as wait } from 'node:timers/promises'
 import { connectDatabase, disconnectDatabase } from '@flowpilot/database/connection'
 import { processOne } from './runner.ts'
@@ -11,9 +12,22 @@ if (!uri) {
   process.exit(0)
 }
 
+const port = Number(process.env.PORT)
+// Render Web Services require an open port; local CLI workers leave PORT unset.
+const health = Number.isInteger(port) && port > 0 && port <= 65535
+  ? createServer((_req, res) => {
+    res.writeHead(200, { 'Content-Type': 'application/json' })
+    res.end('{"status":"ok"}')
+  }).listen(port, '0.0.0.0')
+  : null
+
 let stopping = false
-process.once('SIGTERM', () => { stopping = true })
-process.once('SIGINT', () => { stopping = true })
+const stop = () => {
+  stopping = true
+  health?.close()
+}
+process.once('SIGTERM', stop)
+process.once('SIGINT', stop)
 
 async function poll(task: () => Promise<boolean | void>, interval: number, name: string) {
   while (!stopping) {
@@ -40,5 +54,6 @@ try {
   console.error('Audit worker could not connect. Check MONGODB_URI.')
   process.exitCode = 1
 } finally {
+  health?.close()
   await disconnectDatabase()
 }

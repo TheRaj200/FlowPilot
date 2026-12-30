@@ -1,6 +1,6 @@
 import type { BillingView, Offer } from '@flowpilot/shared/billing'
 
-export type Intent = { type: 'checkout'; offer: Offer } | { type: 'cancel' | 'discard'; orderId: string }
+export type Intent = { type: 'checkout'; offer: Offer } | { type: 'cancel' | 'undo' | 'discard'; orderId: string }
 
 // Keep the confirmation wording and the write sequence tied to the same quote.
 export function replacesOrder(pending: BillingView['pending'], action: Intent | { type: 'refresh' }) {

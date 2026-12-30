@@ -1,6 +1,6 @@
-import { categories, report, weights, type Category, type Finding, type PageFacts, type Sample } from '@flowpilot/shared/audits'
+import { categories, report, weights, type Category, type Finding, type PageFacts, type Report, type Sample } from '@flowpilot/shared/audits'
 
-type Observations = { pages: PageFacts[]; links: Sample[]; robots: Sample; sitemap: Sample }
+type Observations = { pages: PageFacts[]; links: Sample[]; robots: Sample; sitemap: Sample; coverage?: Report['coverage'] }
 
 export function scoreAudit(observed: Observations) {
   const issues: Finding[] = []
@@ -10,6 +10,8 @@ export function scoreAudit(observed: Observations) {
     if (!passed) issues.push({ id: 'issue-' + (issues.length + 1), category, severity, url, title, evidence })
   }
 
+  const titles = new Set<string>()
+  const descriptions = new Set<string>()
   for (const page of observed.pages) {
     const { url, headings, responseMs, bytes } = page
     check('SEO', Boolean(page.title), url, 'high', 'Missing page title', 'No non-empty title tag.')
@@ -21,6 +23,21 @@ export function scoreAudit(observed: Observations) {
       'Missing alt attribute on ' + page.missingAlt + ' of ' + page.images + (page.images === 1 ? ' image.' : ' images.'))
     if (headings.some(Boolean)) check('Accessibility', page.headingSkips === 0, url, 'medium', 'Heading levels skipped',
       page.headingSkips + (page.headingSkips === 1 ? ' jump' : ' jumps') + ' in the heading outline.')
+    const details = page.metadata
+    if (details?.buttons) check('Accessibility', details.unlabeledButtons === 0, url, 'high',
+      'Review button labels', 'Buttons without a detected text label · ' + details.unlabeledButtons + ' of ' + details.buttons)
+    if (details?.inputs) check('Accessibility', details.unlabeledInputs === 0, url, 'high',
+      'Review form labels', 'Fields without a detected label · ' + details.unlabeledInputs + ' of ' + details.inputs)
+    if (details?.noindex) check('SEO', false, url, 'low', 'Review indexing intent', 'The page declares a noindex directive.')
+    // Ignore identical unrendered shells when comparing page metadata.
+    if (page.source !== 'limited' && details) {
+      if (page.title && titles.has(page.title)) check('SEO', false, url, 'medium', 'Repeated page title',
+        'Another sampled page uses the same title.')
+      if (page.description && descriptions.has(page.description)) check('SEO', false, url, 'low', 'Repeated meta description',
+        'Another sampled page uses the same description.')
+      if (page.title) titles.add(page.title)
+      if (page.description) descriptions.add(page.description)
+    }
     check('Crawlability', page.https, url, 'high', 'Page uses HTTP', 'The final page was served without HTTPS.')
     check('Crawlability', page.status >= 200 && page.status < 300, url, 'high', 'Page request failed', 'HTTP ' + page.status)
   }
@@ -45,5 +62,5 @@ export function scoreAudit(observed: Observations) {
   const score = Math.round(summary.reduce((sum, item) => sum + (item.score ?? 0) * weights[item.name], 0) / weight)
   const priority = { high: 0, medium: 1, low: 2 }
   issues.sort((a, b) => priority[a.severity] - priority[b.severity])
-  return report.parse({ ...observed, version: 1, categories: summary, score, issues })
+  return report.parse({ ...observed, version: 2, categories: summary, score, issues })
 }

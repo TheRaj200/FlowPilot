@@ -1,127 +1,266 @@
+<div align="center">
+
+<img src="apps/web/public/flowpilot.svg" alt="FlowPilot Logo" width="64" height="56" />
+
 # FlowPilot
 
-FlowPilot checks public websites on a schedule and shows owners what the crawler measured on each page. It includes account management, monthly memberships, admin-managed plans, recurring background audits and saved reports. Pro and Business users also get prioritized fixes from Gemini.
+**Automated Website Auditing, Scheduling & AI Remediation Platform**
 
-## Run locally
+[![Node.js 24+](https://img.shields.io/badge/Node.js-24%2B-11634f?style=flat-square&logo=node.js&logoColor=white)](.nvmrc)
+[![React 19](https://img.shields.io/badge/React-19-1d6d7c?style=flat-square&logo=react&logoColor=white)](apps/web/package.json)
+[![TypeScript](https://img.shields.io/badge/TypeScript-5.9-3178c6?style=flat-square&logo=typescript&logoColor=white)](tsconfig.json)
+[![Express 5](https://img.shields.io/badge/Express-5-182d27?style=flat-square&logo=express&logoColor=white)](apps/api/package.json)
+[![MongoDB](https://img.shields.io/badge/MongoDB-Mongoose_9-11634f?style=flat-square&logo=mongodb&logoColor=white)](packages/database/package.json)
+[![Vitest](https://img.shields.io/badge/Tests-18_Files_%7C_130_Passed-11634f?style=flat-square&logo=vitest&logoColor=white)](package.json)
 
-Use Node.js 24 and npm 10 or newer. If dependencies are installed and your `.env` already points to a working Atlas database, run `npm run dev` from the repository root. This starts React, Express and the audit worker together. Open [FlowPilot](http://127.0.0.1:5173/).
+Monitor public websites on automated **daily, hourly, or 15-minute** schedules, inspect **SEO, Performance, Accessibility & Crawlability** scores, and get prioritized **Gemini AI fixes** — backed by Razorpay subscriptions, Brevo transactional emails, and a full Admin Analytics Console.
 
-For a fresh checkout with a local database, run these commands from the repository root.
+[Features](#-highlights--best-features) · [Screenshots](#-product-tour) · [Architecture](#-architecture) · [Quick Start](#-quick-start-local-development) · [Env Vars](#-environment-variables) · [Deploy Free](#-cloud-deployment-vercel--render--atlas)
 
-```sh
+<br />
+
+<img src="docs/screenshots/home.png" alt="FlowPilot Landing Page" width="100%" />
+
+</div>
+
+---
+
+## 📸 Product Tour
+
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <strong>Member Websites Dashboard</strong><br />
+      <sub>Manage monitored sites, search schedules, pause/resume crawls, and jump straight into reports.</sub>
+      <br /><br />
+      <img src="docs/screenshots/dashboard.png" alt="Member Websites Dashboard" width="100%" />
+    </td>
+    <td width="50%" valign="top">
+      <strong>Audit Report &amp; AI Fixes</strong><br />
+      <sub>Weighted health score, 4 category breakdowns, prioritized issues, page timings, and Gemini fix steps.</sub>
+      <br /><br />
+      <img src="docs/screenshots/audit-report.png" alt="Website Audit Report" width="100%" />
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <strong>Subscriptions &amp; Razorpay Billing</strong><br />
+      <sub>Live plan usage meters, seamless upgrades, scheduled Free downgrades, and downloadable receipts.</sub>
+      <br /><br />
+      <img src="docs/screenshots/billing.png" alt="Billing and Membership" width="100%" />
+    </td>
+    <td width="50%" valign="top">
+      <strong>Admin Console &amp; Revenue Analytics</strong><br />
+      <sub>Real-time earnings &amp; MRR, 7-day Earnings/Audits bar graph, plan breakdown, and user controls.</sub>
+      <br /><br />
+      <img src="docs/screenshots/admin-overview.png" alt="Admin Analytics Console" width="100%" />
+    </td>
+  </tr>
+</table>
+
+---
+
+## ✨ Highlights & Best Features
+
+### 🔐 Security-First Authentication & Sessions
+- **Argon2id Password Hashing**: Powered by `@node-rs/argon2` with dummy-hash verification to prevent user enumeration timing leaks.
+- **Rotating Refresh Tokens**: Dual `HttpOnly`, `SameSite=Lax` HS256 JWT cookies (`jose`) backed by MongoDB `Session` documents — reuse of a spent refresh token immediately revokes that session family.
+- **Strict CSRF & Perimeter Guards**: Every mutation validates `Origin`, requires `X-FlowPilot: web`, enforces strict JSON payloads, and applies `helmet` CSP + `express-rate-limit`.
+- **One-Time Password Reset**: SHA-256 hashed 15-minute reset tokens delivered via `#fragment` URLs (never leaked in `Referer` headers) that atomically invalidate old sessions on reset.
+
+### 🕷️ Smart Crawler, Priority Queue & SSRF Defenses
+- **SSRF & Private Network Protection** (`@flowpilot/network`): Validates URLs, resolves DNS, and blocks loopback, private, and link-local IP ranges via `ipaddr.js` before connecting.
+- **Priority Polling Worker** (`@flowpilot/worker`): Separate non-blocking loops for queueing due sites (`5s`), crawling (`2s`), and AI suggestion generation (`2.5s`) — Business plans automatically get priority.
+- **Optional Headless JS Rendering**: Uses `playwright-core` (Chrome/Chromium) for dynamic pages or runs cleanly in lightweight HTML-only mode (`FLOWPILOT_RENDER=off`).
+- **Backoff Retries & History**: Transient outages retry automatically (`30s` ➔ `2m`) while preserving historical scores and attempt logs.
+- **Gemini AI Fixes**: Paid Pro and Business audits unlock concise, evidence-grounded fix & verification steps via Google Gemini.
+
+### 💳 Billing, Memberships & Admin Console
+- **Server-Verified Razorpay Checkout**: Orders are created in integer paise from server prices, reconciled with HMAC checkout & webhook signature checks (`BillingEvent` deduplication), and downgraded gracefully at cycle end.
+- **Offline Demo Simulator**: Runs automatically in local development when Razorpay keys are unset so you can test purchases, failures, renewals, and expiry without credentials.
+- **Admin Console** (`/admin`):
+  - **Overview**: Total & monthly revenue, active MRR, interactive 7-day `Earnings` / `Audits` bar chart, per-plan revenue bars, recent payments, and recent accounts.
+  - **Monthly Plans**: Create custom plans, adjust INR pricing, and toggle catalog visibility while protecting active customer terms.
+  - **Accounts**: Debounced search, status filtering (`All` / `Active` / `Disabled`), pagination, and one-click disable/re-enable actions.
+  - **Settings**: Update admin display name, email, and rotate password across active sessions.
+
+---
+
+## 🏗️ Architecture
+
+```mermaid
+flowchart LR
+  Web["React 19 + Vite SPA\n(apps/web · :5173)"] -->|"/api/v1/*"| Api["Express 5 REST API\n(apps/api · :4000 / Vercel)"]
+  Api -->|"Sessions · Orders · Sites"| Db[("MongoDB\nLocal or Atlas")]
+  Api -->|"Orders & Webhooks"| Rzp["Razorpay Gateway"]
+  Api -->|"Reset & Purchase Mail"| Mail["Brevo REST API"]
+  Worker["Background Worker\n(apps/worker · Render)"] -->|"Poll Queue & Save Reports"| Db
+  Worker -->|"SSRF-Safe Crawl"| Sites["Public Websites"]
+  Worker -->|"AI Fix Suggestions"| Gemini["Google Gemini"]
+```
+
+---
+
+## 🧰 Tech Stack
+
+| Layer | Technologies |
+| --- | --- |
+| **Runtime** | Node.js 24+ (native TypeScript execution via type stripping), npm Workspaces |
+| **Frontend** | React 19, TypeScript 5.9, Vite 8, React Router 7, TanStack Query 5, Tailwind CSS 4, Zod 4, `react-hot-toast` |
+| **Backend API** | Express 5, Mongoose 9, Argon2 (`@node-rs/argon2`), `jose`, `helmet`, `express-rate-limit`, Zod 4 |
+| **Worker & Crawler** | `parse5`, `robots-parser`, `encoding-sniffer`, `playwright-core`, `ipaddr.js`, Google Gemini API |
+| **Testing & Tooling** | Vitest 4, Supertest, `mongodb-memory-server-core`, ESLint 10, TypeScript `tsc --noEmit` |
+
+---
+
+## 📁 Project Structure
+
+```text
+flowpilot/
+├── api/
+│   └── index.ts               # Vercel Serverless Express entry point (cached DB connection)
+├── apps/
+│   ├── api/                   # Express REST API (auth, admin overview, websites, billing, mail)
+│   ├── web/                   # React 19 SPA (home, plan finder, dashboard, audits, billing, admin)
+│   └── worker/                # Background scheduler, HTML/Playwright crawler, scorer & Gemini runner
+├── docs/
+│   └── screenshots/           # UI screenshots used in README
+├── packages/
+│   ├── database/              # Mongoose schemas, indexes & atomic queue helpers
+│   ├── network/               # Public URL validation & SSRF-safe HTTP fetching
+│   └── shared/                # Shared Zod schemas, plan entitlements & domain types
+├── scripts/                   # Local MongoDB runner, admin promoter, Razorpay check & smoke test
+├── vercel.json                # Vercel build, /api rewrite & SPA routing config
+└── package.json               # Root workspace scripts
+```
+
+---
+
+## 🚀 Quick Start (Local Development)
+
+### Prerequisites
+- **Node.js `>= 24`** (matching [`.nvmrc`](.nvmrc))
+- **npm `>= 10`**
+
+### 1. Install Dependencies
+```bash
+cd flowpilot
 npm ci
+```
+
+### 2. Start Local MongoDB
+Start the built-in local MongoDB instance (automatically downloads MongoDB binary if needed and bootstraps `.env` with a fresh `AUTH_SECRET`):
+```bash
 npm run db
 ```
+> Keep this terminal running (`127.0.0.1:27027`, data stored in `.local/mongo`).  
+> *(Already have a MongoDB Atlas URI? Skip `npm run db`, copy `.env.example` to `.env`, and set `MONGODB_URI` + `AUTH_SECRET`.)*
 
-Leave this terminal open. The first run downloads MongoDB Community if necessary. On a slow connection, set `MONGOMS_SYSTEM_BINARY` to the full path of an existing `mongod` executable to skip the download. The server binds to loopback on port 27027 and persists data under `.local/mongo`. The script creates an ignored `.env` with a random signing secret when no file exists.
-
-In a second terminal at the repository root, run
-
-```sh
+### 3. Start Web, API & Worker Together
+In a second terminal:
+```bash
 npm run dev
 ```
+This launches all three services concurrently:
+- **Frontend (`@flowpilot/web`)**: `http://127.0.0.1:5173`
+- **API (`@flowpilot/api`)**: `http://127.0.0.1:4000/api/v1` (proxied automatically via Vite)
+- **Worker (`@flowpilot/worker`)**: Background audit queue & scheduler
 
-Open [FlowPilot](http://127.0.0.1:5173/) and choose **Start free**, or use the [plan finder](http://127.0.0.1:5173/plans) to compare plans. Choosing a paid plan keeps it selected through sign-up or sign-in. Review the monthly amount before confirming checkout. Vite forwards requests under `/api` to Express on port 4000. Use the exact origin configured in `.env`.
+### 4. Create an Admin Account
+Sign up through the UI at `http://127.0.0.1:5173/signup`, then run:
+```bash
+npm run make-admin -- admin@example.com
+```
+Sign out and sign back in to access `/admin`.
 
-To use an existing development database, skip `npm run db`, copy `.env.example` to `.env`, set `MONGODB_URI` and generate `AUTH_SECRET` using the command in that file. Restart the API after configuration changes.
+### 5. Local Password Reset Testing
+Without `BREVO_*` credentials set, password reset links are written automatically to `.local/last-reset.txt` during local development. Open the full URL (including `#token`) in your browser.
 
-## Verify accounts
+---
 
-1. Sign up with an email and a password of 10 to 128 characters. Open the account menu beside the theme button to check the current plan, reset the password or sign out. A signed-in visit to the home page opens the dashboard.
-2. Select **Forgot password?** on the sign-in screen. The local mail adapter writes the latest link to `.local/last-reset.txt`. Open the complete URL including the fragment. The link expires in 15 minutes and can be redeemed once. A new password invalidates every previous session.
-3. For local admin testing, create a second account that you control. Run `npm run make-admin -- your-email@example.org` with that account's address. Sign in again and open **Admin** to inspect users and disable a disposable test account. This build has no re-enable action.
-4. If accounts are unavailable, check the readiness URL and the API terminal. Verify that port 27027 is available and the first terminal is running. See `.local/mongod.log` for database startup details.
+## 🔑 Environment Variables
 
-| Request | Expected result |
+Copy [`.env.example`](.env.example) to `.env` for local runs or configure these in your hosting dashboard:
+
+| Variable | Required | Description |
+| --- | --- | --- |
+| `MONGODB_URI` | Yes | MongoDB connection string (`mongodb://...` or `mongodb+srv://...`) |
+| `AUTH_SECRET` | Yes | Random 32+ char hex secret (`node -e "console.log(require('node:crypto').randomBytes(48).toString('hex'))"`) |
+| `APP_ORIGIN` | Yes | Exact public origin without trailing slash (`http://127.0.0.1:5173` locally, `https://your-app.vercel.app` in prod) |
+| `PORT` | No | API port (defaults to `4000`; worker also opens a `/health` endpoint when set) |
+| `RAZORPAY_KEY_ID` | Prod Checkout | Razorpay Test Mode key (`rzp_test_...`). Leave empty locally for the demo simulator |
+| `RAZORPAY_KEY_SECRET` | Prod Checkout | Razorpay API secret |
+| `RAZORPAY_WEBHOOK_SECRET` | Prod Checkout | Separate secret for `/api/v1/webhooks/razorpay` HMAC verification |
+| `FLOWPILOT_GEMINI_API_KEY` | Optional (Worker) | Google AI Studio key for Pro/Business AI fix suggestions |
+| `FLOWPILOT_RENDER` | Optional (Worker) | Set to `off` for HTML-only audits on hosts without Chrome/Playwright |
+| `FLOWPILOT_CHROME_PATH` | Optional (Worker) | Custom path to Chrome/Chromium executable |
+| `BREVO_API_KEY` | Optional (Mail) | Brevo v3 API key (`xkeysib-...`) for reset & purchase emails |
+| `BREVO_SENDER_EMAIL` | Optional (Mail) | Verified sender email address configured in Brevo |
+| `BREVO_SENDER_NAME` | Optional (Mail) | Sender display name (defaults to `FlowPilot`) |
+
+---
+
+## 📜 Available Scripts
+
+| Command | Purpose |
 | --- | --- |
-| [GET /api/v1/health](http://127.0.0.1:4000/api/v1/health) | HTTP 200 when the API process is reachable |
-| [GET /api/v1/ready](http://127.0.0.1:4000/api/v1/ready) | HTTP 200 when Mongoose is connected, 503 otherwise |
-| [GET /api/v1/plans](http://127.0.0.1:4000/api/v1/plans) | Free, Pro and Business limits |
+| `npm run dev` | Run Web, API, and Worker concurrently for local development |
+| `npm run db` | Start local MongoDB (`127.0.0.1:27027`) and create `.env` if missing |
+| `npm start` | Start Express API (`@flowpilot/api`) |
+| `npm run worker` | Start background scheduler & crawler (`@flowpilot/worker`) |
+| `npm run build` | Typecheck (`tsc --noEmit`) + build production bundle (`apps/web/dist`) |
+| `npm run check` | Run full verification: ESLint, Vitest suite, TypeScript, Vite build, and smoke test |
+| `npm test` | Run Vitest unit and MongoDB integration tests |
+| `npm run lint` | Run ESLint with `--max-warnings=0` |
+| `npm run smoke` | Verify compiled web bundle, static assets, and API `/health`/`/plans` |
+| `npm run make-admin -- <email>` | Promote an existing user account to `admin` |
+| `npm run billing:check` | Read-only Razorpay credentials check |
 
-## Manage websites
+---
 
-Open [the dashboard](http://127.0.0.1:5173/dashboard) after sign-in. Enter a public HTML page you are allowed to check. A bare domain defaults to HTTPS. Use a public address without tracking parameters, keys or private links.
+## ☁️ Cloud Deployment (Vercel + Render + Atlas)
 
-1. Choose a permitted interval and select **Add website**. The API checks the address, DNS answers and live HTTP response before saving.
-2. Pause the schedule and reload the page. The saved website still occupies a plan slot. Use **Edit** to replace its address or change its interval.
-3. Resume to recheck the URL. A failed check leaves the schedule paused. The verification date marks a connectivity check.
+FlowPilot is pre-configured for a **100% free tier** deployment:
 
-Free allows one daily website. Pro allows ten sites at hourly or daily intervals. Business allows unlimited websites with a shortest interval of 15 minutes. The plan finder previews these options.
+### 1. Database — MongoDB Atlas (Free M0)
+1. Create a free M0 cluster and database user.
+2. Allow `0.0.0.0/0` under **Network Access**.
+3. Copy your `mongodb+srv://...` URI and append `/flowpilot`.
 
-## Read an audit
+### 2. Frontend & API — Vercel (Free)
+[`vercel.json`](vercel.json) and [`api/index.ts`](api/index.ts) host both the React SPA and the Express `/api/v1/*` backend on the same origin so `HttpOnly` `SameSite=Lax` cookies work natively without CORS.
+1. Import the repository on Vercel and select **Node.js `24.x`**.
+2. Set `MONGODB_URI`, `AUTH_SECRET`, `APP_ORIGIN` (`https://your-app.vercel.app`), plus optional `RAZORPAY_*` and `BREVO_*`.
+3. Deploy (and redeploy once after `APP_ORIGIN` matches your live URL).
 
-1. Adding a site queues its first audit. The worker runs separately from Express and starts with `npm run dev`. You can close the browser. If a run stays queued, check the worker terminal and its database connection.
-2. Select **Open live report** after adding the site or **View report** in the website list. The dashboard shows the latest score and time or a failure message. The page automatically picks up scheduled runs. Choose a date in **Run history** to see a previous result. Older entries load ten at a time.
-3. Use **Findings** for evidence and affected URLs, **Pages** for the HTML measurements and **Crawl checks** for robots rules, sitemap and internal link results. The optional PageSpeed preview contains clearly marked sample data. It never contributes to an audit.
-4. The worker retries temporary failures after 30 seconds and then two minutes. A server may ask for a longer delay. The dashboard shows the next retry time. Expand a recovered report's attempt history to see what happened. A blocked homepage produces a failure reason without a score.
+### 3. Background Worker — Render Web Service (Free)
+[`apps/worker/src/server.ts`](apps/worker/src/server.ts) opens a minimal `/health` HTTP server on `$PORT` automatically on Render while running its polling loops.
+1. Create a **Web Service** on Render (Free plan) connected to the same repository.
+2. **Build Command**: `npm ci` · **Start Command**: `npm run worker`
+3. Set `NODE_VERSION=24`, `MONGODB_URI`, `FLOWPILOT_RENDER=off`, and optional `FLOWPILOT_GEMINI_API_KEY`.
+4. Ping the Render worker URL every 5–10 minutes via a free monitor (e.g. UptimeRobot or cron-job.org) to keep it awake.
 
-See [how the score works](DECISIONS.md#scoring-version-1) and [two live audit examples](DECISIONS.md#live-audit-checks).
+---
 
-## Try AI fixes
+## ✉️ Brevo Setup (Password Reset & Purchase Receipts)
 
-1. Use a free-tier [Google AI Studio project](https://aistudio.google.com/apikey) with access to [Gemini 3.5 Flash-Lite](https://ai.google.dev/gemini-api/docs/pricing#gemini-3.5-flash-lite). Check the project's billing tier and quota. Set `FLOWPILOT_GEMINI_API_KEY` in the ignored root `.env` for local use. Restart `npm run dev` after editing it. For a hosted deployment, set the key on the worker only.
-2. Activate Pro or Business on **Billing**. The local checkout simulator works for this test. Add a site and select **View report**. The audit score is available before Gemini finishes.
-3. Select **AI fixes**. Expand a recommendation to see what to change, how to verify it and the measured evidence on the affected pages. An audit with no findings skips the model call.
-4. Older reports without suggestions offer **Generate fixes** after an upgrade. If Gemini is busy the worker retries automatically. **Retry AI fixes** requests a fresh analysis after a failure and leaves the audit and its schedule intact.
+1. Create a free Brevo account (300 emails/day free, no custom domain required).
+2. Verify your sender address under **Senders, Domains & IPs → Senders** and set it as `BREVO_SENDER_EMAIL`.
+3. Generate an API key under **SMTP & API → API Keys** (`xkeysib-...`) and set it as `BREVO_API_KEY` (no external dashboard templates needed — FlowPilot renders clean HTML and plain-text emails automatically).
 
-Without a configured key the worker still produces audit reports. It shows an unavailable state for paid reports that need suggestions. Free users receive the audit only. Model input is limited to scores, sample size and grouped findings. See [the data boundary and provider limitations](SECURITY.md#ai-suggestions).
+---
 
-## Check automatic scheduling
+## ✅ Verification & Testing
 
-Choose **Business** in the local billing simulator, add a permitted website with **Every 15 min** and wait for the first report. Note the next audit time and close the browser. Keep MongoDB and the worker running. Sign in after the next scheduled time and select **View report**. A new entry should appear in **Run history** once the worker picks it up. Times are shown in the browser's local time zone.
+Run the full quality gate before pushing:
+```bash
+npm run check
+```
+Validates **ESLint** (`--max-warnings=0`), **Vitest** (`18` test files, `130` tests with isolated `mongodb-memory-server-core` databases), **TypeScript** (`tsc --noEmit`), **Vite build**, and **HTTP smoke test** (`scripts/smoke.ts`).
 
-The scheduler checks due sites every five seconds and processes Business jobs first. Pausing prevents future requests from starting. A crawl already in progress can finish. There is no need to click **Run audit**. The button can request a due run if the scheduler hasn't picked it up yet. It cannot bypass the next audit time or a retry delay.
+---
 
-To test the queue without visiting external sites, run `npm test -- apps/worker`. To measure scheduling with 10,000 local fixtures, run `node scripts/measure-queue.ts`. Both commands use a separate temporary MongoDB database.
+## 📚 Further Documentation
 
-## Try billing locally
-
-With no Razorpay settings, the local non-production server uses the simulator. Open [Billing](http://127.0.0.1:5173/billing) after signing in. The page identifies the active provider.
-
-1. Choose **Pro**, then **Simulate failure**. The account stays Free. Select **Resume checkout** and **Simulate payment** to activate Pro.
-2. Confirm the dashboard and account menu now show Pro and the expiry date. Open **Billing** again and switch to Business. Check that the dashboard allows a 15-minute interval.
-3. In **Billing**, select **Downgrade to Free** and review the confirmation. The earliest active website keeps a daily schedule. Extra sites stay saved and paused. To swap active sites, pause the current site and resume a different one.
-4. Open a saved report with findings on Free. Select **AI fixes** and review an eligible plan. Confirm the simulated payment and check that the same report reopens on **AI fixes**. Select **Generate fixes** for a report created on Free.
-
-## Manage monthly plans
-
-Open **Admin → Monthly plans** with the admin account. **New plan** lets you set the monthly price in INR, site limit, shortest audit interval, AI access and priority. Clear **Show in plan finder and billing** to hide a custom plan from new checkouts. The assignment's Free, Pro and Business benefits stay available. Pro and Business prices can be edited. The public plan finder recommends the lowest priced published plan that satisfies the request.
-
-A purchase covers one calendar month. There is no automatic debit. **Renew** adds a month to the existing end date at the displayed price. Buying another plan replaces the current plan immediately without a credit for unused days. Cancellation ends access immediately without a refund. Waiting for expiry preserves access until the end date. An unsuccessful payment leaves the current membership unchanged. Active purchases and open checkouts retain their saved terms when an admin edits a plan.
-
-## Use Razorpay Test Mode
-
-1. In the ignored root `.env`, set `RAZORPAY_KEY_ID` (starts with `rzp_test_`), `RAZORPAY_KEY_SECRET` and a separate random `RAZORPAY_WEBHOOK_SECRET`. See [Razorpay's key instructions](https://razorpay.com/docs/payments/dashboard/account-settings/api-key-secrets). Run `npm run billing:check` for a read-only check. Keep the three values out of source control.
-2. Restart the API. Confirm **Razorpay Test Mode** in Billing and choose a plan. The server creates a [Razorpay order](https://razorpay.com/docs/api/orders/create/) in integer paise from the stored price. Razorpay plan IDs and recurring mandates are unnecessary.
-3. Select **Open Razorpay**. Use [Razorpay's test payment instructions](https://razorpay.com/docs/payments/payment-gateway/web-integration/standard/integration-steps/). Test success and failure in separate attempts. Verify the paid plan and end date. **Refresh status** reconciles a pending order if a callback was missed. Only a captured payment unlocks the plan.
-4. For webhook delivery, [register a public HTTPS endpoint](https://razorpay.com/docs/webhooks/setup-edit-payments/) ending in `/api/v1/webhooks/razorpay`. Use the same webhook secret, forward raw JSON and subscribe to `payment.captured`, `order.paid`, `payment.failed` and `refund.processed`. Check the delivery status in the dashboard. Loopback addresses cannot receive these events.
-
-The automated suite uses simulated payment responses and signed webhook fixtures. It requires no merchant credentials.
-
-## Try the plan finder
-
-With the default catalogue, try the following steps while signed out. Signed-in users start with their plan's fastest audit schedule and AI preference.
-
-1. Start with one website, a daily audit and AI fixes off. Free is highlighted.
-2. Turn on AI fixes or choose hourly audits. The recommendation changes to Pro.
-3. Increase to eleven sites or choose a 15-minute interval. Business is highlighted.
-4. Use Reset to restore the first scenario. Toggle the theme and reload to check the preference.
-
-## Verification
-
-Run `npm run check` for lint, Vitest, TypeScript checks, the Vite production build and an HTTP smoke test. Account tests start a separate temporary MongoDB process on a free port. The smoke test uses a temporary loopback port. GitHub Actions runs these checks on pushes and pull requests.
-
-To try the compiled client locally, keep MongoDB running, stop the dev servers and set `APP_ORIGIN=http://127.0.0.1:4000` in `.env`. Run `npm run build`, then `npm start`. Run `npm run worker` in another terminal to process queued audits. Open [the compiled app](http://127.0.0.1:4000/plans). Restore port 5173 in `APP_ORIGIN` when returning to Vite.
-
-## Workspaces
-
-| Path | Responsibility |
-| --- | --- |
-| [apps/web](apps/web) | React, Vite, Tailwind and TanStack Query |
-| [apps/api](apps/api) | Express routes, session management, account permissions and database readiness |
-| [apps/worker](apps/worker) | Scheduling, priority, retries, page sampling, HTML analysis, scoring and AI fixes |
-| [packages/shared](packages/shared) | Validation, plan rules and report format |
-| [packages/database](packages/database) | Mongoose models, indexes and audit queue |
-| [packages/network](packages/network) | Public URL validation, verification and limited downloads |
-
-See [design decisions](DECISIONS.md) and [security notes](SECURITY.md).
+- [Design Decisions](DECISIONS.md) — Scoring methodology, architecture choices, and live audit examples
+- [Security Notes](SECURITY.md) — Threat model, SSRF defenses, worker isolation, and AI data boundaries

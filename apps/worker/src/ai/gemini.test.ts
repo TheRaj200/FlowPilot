@@ -3,7 +3,7 @@ import { crawl } from '../crawl.ts'
 import { auditEvidence, gemini, validatedItems, type Evidence } from './gemini.ts'
 
 const input: Evidence = {
-  score: 80, pageCount: 1, categories: [{ name: 'SEO', score: 75 }],
+  score: 80, pageCount: 1, limitedCoverage: false, categories: [{ name: 'SEO', score: 75 }],
   findings: [{ issueId: 'issue-1', category: 'SEO', severity: 'high', rule: 'Missing page title',
     examples: ['No non-empty title tag.'], count: 1 }],
 }

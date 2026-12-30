@@ -5,6 +5,7 @@ const messages: Record<string, string> = {
   INVALID_INPUT: 'Check your email and password and try again.',
   EMAIL_TAKEN: 'An account already uses this email. Sign in or reset your password.',
   INVALID_LOGIN: 'The email or password is incorrect.',
+  INVALID_PASSWORD: 'Your current password is incorrect.',
   INVALID_RESET: 'This link has expired or was already used. Request another link.',
   RATE_LIMIT: 'Too many attempts. Please try again in 15 minutes.',
   MAIL_UNAVAILABLE: 'Password reset email is unavailable. Please contact support.',
@@ -30,6 +31,9 @@ const messages: Record<string, string> = {
   ACCOUNT_CHANGED: 'Your account changed. Review your current plan and try again.',
   ACCOUNT_BUSY: 'Another update is in progress. Please try again in a moment.',
   BILLING_CHANGED: 'Subscription details changed. Refresh the status before trying again.',
+  RENEWAL_EARLY: 'Renewal opens seven days before your plan ends.',
+  END_SCHEDULED: 'Undo the scheduled change to Free before renewing.',
+  WAIT_FOR_EXPIRY: 'Your current benefits stay active until expiry. Choose a smaller plan then.',
   INVALID_BILLING: 'Check the selected plan and try again.',
   BILLING_UNAVAILABLE: 'Checkout is unavailable. Your saved websites are still accessible.',
   GATEWAY_UNAVAILABLE: 'Razorpay could not confirm the update. Refresh the status before trying again.',
@@ -59,10 +63,12 @@ export class ApiError extends Error {
   }
 }
 
-export async function api(path: string, body?: object, method: 'POST' | 'PATCH' = 'POST') {
-  const response = await fetch('/api/v1/' + path, body ? {
-    method, headers: { 'Content-Type': 'application/json', 'X-FlowPilot': 'web' },
-    body: JSON.stringify(body),
+export async function api(path: string, body?: object, method: 'POST' | 'PATCH' | 'DELETE' = 'POST') {
+  const write = body !== undefined || method === 'DELETE'
+  const response = await fetch('/api/v1/' + path, write ? {
+    method,
+    headers: { 'X-FlowPilot': 'web', ...(body !== undefined && { 'Content-Type': 'application/json' }) },
+    ...(body !== undefined && { body: JSON.stringify(body) }),
   } : {}).catch(() => { throw new Error('Cannot connect. Check your network and try again.') })
   const json = response.headers.get('content-type')?.includes('application/json') ? await response.json() : null
   if (!response.ok) throw new ApiError(json?.error?.code ?? 'UNKNOWN')

@@ -1,7 +1,7 @@
 .audit-hero .verdict { max-width:48%; }
 .audit-hero .verdict h2 { overflow-wrap:anywhere; }
 .audit-hero .name { display:flex; align-items:baseline; gap:13px; }
-.audit-hero .name small { color:var(--muted); font:550 21px/1 "Hanken Grotesk Variable",sans-serif; letter-spacing:-.04em; }
+.audit-hero .name small { color:var(--muted); font:400 21px/1 var(--body); letter-spacing:-.04em; }
 .audit-hero .run-state { font-size:clamp(38px,5vw,72px); }
 .run-bar, .run-picker, .run-action, .metric-label, .audit-switch, .audit-switch button,
 .audit-finding a, .crawl-check { display:flex; align-items:center; gap:8px; }
@@ -24,10 +24,12 @@
 .metric-label strong { font-size:23px; font-variant-numeric:tabular-nums; letter-spacing:-.03em; }
 .metric-line { margin-top:9px; height:4px; background:var(--line); border-radius:4px; overflow:hidden; }
 .metric-line span { display:block; height:100%; background:var(--pine); animation:grow-line .6s var(--ease); transform-origin:left; }
+.metric-line.needs-review span { background:light-dark(#ae6128,#edb070); }
 @keyframes grow-line { from { transform:scaleX(0); } }
 .audit-results { padding:8px var(--gutter) 36px; }
 .audit-switch { gap:clamp(16px,3vw,45px); border-bottom:1px solid var(--line); }
 .audit-switch button { min-height:57px; font-weight:650; color:var(--muted); border-bottom:2px solid transparent; }
+.audit-switch button:hover { color:var(--pine); }
 .audit-switch button[aria-pressed=true] { border-color:var(--pine); color:var(--pine); }
 .audit-switch button span { font-size:14px; font-weight:550; }
 .audit-list { animation:reveal .3s var(--ease); }
@@ -35,6 +37,9 @@
 .audit-list p { margin-top:4px; }
 .audit-note { margin:22px var(--gutter); }
 .audit-list .audit-note { margin:16px 0; }
+.audit-empty { padding-block:18px; display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:12px; }
+.audit-empty .audit-note { margin:0; }
+.audit-empty .text-button { display:inline-flex; align-items:center; gap:6px; white-space:nowrap; }
 .past-address { overflow-wrap:anywhere; }
 .audit-finding, .crawl-check, .audit-page { border-bottom:1px solid var(--line); overflow-wrap:anywhere; }
 .audit-finding { display:grid; grid-template-columns:80px minmax(0,2fr) minmax(105px,.7fr) minmax(0,1fr); gap:15px; align-items:center; padding-block:18px; }
@@ -79,8 +84,8 @@
   .metric-label { font-size:14px; }
   .metric-label strong { font-size:18px; }
   .metric-line { margin-top:4px; }
-  .audit-switch { justify-content:space-between; gap:6px; }
-  .audit-switch button { gap:5px; font-size:14px; min-height:48px; }
+  .audit-switch { justify-content:space-between; gap:12px; overflow-x:auto; scrollbar-width:none; }
+  .audit-switch button { gap:5px; font-size:14px; min-height:48px; white-space:nowrap; flex:none; }
   .audit-page summary { grid-template-columns:1fr 1fr 1fr 18px; gap:8px; }
   .audit-page summary strong { grid-column:1/-1; }
   .audit-page dl div { grid-template-columns:1fr; gap:2px; }

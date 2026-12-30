@@ -3,6 +3,7 @@ import { connectDatabase, disconnectDatabase } from '@flowpilot/database/connect
 import { createLocalApp } from './local.ts'
 import { localMail } from './auth/local-mail.ts'
 import { configuredGateway } from './billing/gateway.ts'
+import { brevoMailer } from './mail/brevo.ts'
 
 const config = z.object({
   PORT: z.coerce.number().int().min(1).max(65535).default(4000),
@@ -21,10 +22,12 @@ const origin = new URL(APP_ORIGIN).origin
 const isLocal = ['127.0.0.1', 'localhost'].includes(new URL(origin).hostname)
 if (!isLocal && !origin.startsWith('https:')) throw new Error('APP_ORIGIN must use HTTPS')
 const gateway = configuredGateway(process.env, isLocal)
+const mailer = brevoMailer(process.env, origin)
 console.info('Billing provider:', gateway?.provider ?? 'unavailable')
 const app = createLocalApp(AUTH_SECRET ? {
   secret: AUTH_SECRET, origin,
-  sendReset: isLocal && process.env.NODE_ENV !== 'production' ? localMail(origin) : undefined,
+  sendReset: mailer.sendReset ?? (isLocal && process.env.NODE_ENV !== 'production' ? localMail(origin) : undefined),
+  sendPurchase: mailer.sendPurchase,
 } : undefined, gateway)
 if (!AUTH_SECRET) console.warn('Set AUTH_SECRET to enable account routes.')
 
@@ -36,8 +39,9 @@ if (MONGODB_URI) {
   console.info('MONGODB_URI is unset. Only public endpoints are available.')
 }
 
-const server = app.listen(PORT, '127.0.0.1', () => {
-  console.info(`FlowPilot API listening at http://127.0.0.1:${PORT}/api/v1`)
+const host = isLocal ? '127.0.0.1' : '0.0.0.0'
+const server = app.listen(PORT, host, () => {
+  console.info(`FlowPilot API listening at http://${host}:${PORT}/api/v1`)
 })
 
 function shutdown() {

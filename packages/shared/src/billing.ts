@@ -27,10 +27,27 @@ export const checkout = z.object({
   offer, orderId, keyId: z.string().startsWith('rzp_test_').nullable(),
 })
 export type Checkout = z.infer<typeof checkout>
+export const renewalWindow = 7 * 86400000
+export function isUpgrade(current: Offer, next: Offer) {
+  const sites = current.siteLimit ?? Infinity
+  const offered = next.siteLimit ?? Infinity
+  return next.id !== current.id && offered >= sites && next.minInterval <= current.minInterval &&
+    (!current.ai || next.ai) && (!current.priority || next.priority) &&
+    (offered > sites || next.minInterval < current.minInterval || (!current.ai && next.ai) || (!current.priority && next.priority))
+}
+
+export const receipt = z.object({
+  orderId, paymentId: z.string().nullable(), plan: z.string(), amount: z.number().int(),
+  status: z.enum(['paid', 'refunded']), provider: z.enum(['demo', 'razorpay']),
+  paidAt: z.iso.datetime(), endsAt: z.iso.datetime().nullable(),
+})
+export type Receipt = z.infer<typeof receipt>
 export const billingView = z.object({
   provider: z.enum(['demo', 'razorpay', 'unavailable']),
   plan: z.string(), catalog: offer.array(),
-  membership: z.object({ orderId, offer, endsAt: z.iso.datetime() }).nullable(),
+  receipts: receipt.array().optional(),
+  usage: z.object({ sites: z.number(), active: z.number() }).optional(),
+  membership: z.object({ orderId, offer, endsAt: z.iso.datetime(), endRequested: z.boolean().optional() }).nullable(),
   pending: z.object({ orderId, offer, status: z.enum(['created', 'failed', 'authorized']) }).nullable(),
 })
 export type BillingView = z.infer<typeof billingView>

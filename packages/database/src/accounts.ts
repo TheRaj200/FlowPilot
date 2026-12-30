@@ -2,6 +2,7 @@ import { model, Schema } from 'mongoose'
 import { offerSchema } from './billing.ts'
 
 const userSchema = new Schema({
+  name: { type: String, trim: true, maxlength: 60 },
   email: { type: String, required: true, unique: true, lowercase: true, trim: true },
   passwordHash: { type: String, required: true, select: false },
   role: { type: String, enum: ['user', 'admin'] as const, default: 'user', required: true },
@@ -11,6 +12,7 @@ const userSchema = new Schema({
     orderId: { type: String, required: true },
     offer: { type: offerSchema, required: true },
     endsAt: { type: Date, required: true },
+    endRequested: Boolean,
   }, { _id: false }), default: undefined },
   limitsPending: Boolean,
   billing: { type: new Schema({
