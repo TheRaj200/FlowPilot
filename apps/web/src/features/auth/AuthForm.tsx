@@ -150,6 +150,11 @@ export function AuthForm({ mode }: { mode: keyof typeof modes }) {
   return (
     <section className="auth-content" aria-labelledby="auth-title">
       <title>{title + ' · FlowPilot'}</title>
+      {(mode === 'login' || mode === 'signup') && (
+        <Link className="auth-back" to="/" aria-label="Back to home">
+          <Icon name="back" size={15} /> Home
+        </Link>
+      )}
       {mode === 'forgot' && delivery ? <>
         <div className="sent-icon"><Icon name="mail" size={26} /></div>
         <h1 id="auth-title">{delivery === 'file' ? 'Local reset link' : 'Check your inbox'}</h1>

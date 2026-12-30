@@ -32,6 +32,8 @@
   padding:32px var(--gutter) clamp(60px,13vh,138px);
 }
 .auth-content { width:min(100%,398px); animation:enter-form .4s var(--ease); }
+.auth-content a.auth-back { display:inline-flex; align-items:center; gap:6px; font-size:14px; color:var(--muted); font-weight:600; margin-bottom:14px; }
+.auth-content a.auth-back:hover { color:var(--pine); }
 .auth-content h1, .profile h2 {
   font:400 clamp(46px,4.7vw,66px)/1.08 var(--display);
   letter-spacing:.012em;

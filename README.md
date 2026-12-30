@@ -274,3 +274,10 @@ Run the full quality gate before pushing:
 npm run check
 ```
 Validates **ESLint** (`--max-warnings=0`), **Vitest** (`18` test files, `130` tests with isolated `mongodb-memory-server-core` databases), **TypeScript** (`tsc --noEmit`), **Vite build**, and **HTTP smoke test** (`scripts/smoke.ts`).
+
+---
+
+## 📚 Further Documentation
+
+- [Design Decisions](DECISIONS.md) — Scoring methodology, architecture choices, and live audit examples
+- [Security Notes](SECURITY.md) — Threat model, SSRF defenses, worker isolation, and AI data boundaries
