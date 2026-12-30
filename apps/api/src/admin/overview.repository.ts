@@ -27,8 +27,7 @@ export async function fetchOverviewSnapshot(monthStart: Date, sevenDaysStart: Da
     recentOrders,
     [userStats],
     recentUsers,
-    totalWebsites,
-    activeWebsites,
+    [siteStats],
     [auditStats],
   ] = await Promise.all([
     BillingOrder.aggregate<OrderFacet>([
@@ -78,8 +77,13 @@ export async function fetchOverviewSnapshot(monthStart: Date, sevenDaysStart: Da
       },
     ]),
     User.find({ role: { $ne: 'admin' } }).sort({ createdAt: -1 }).limit(5).lean(),
-    Website.countDocuments(),
-    Website.countDocuments({ paused: false }),
+    Website.aggregate<{ totalWebsites: number; activeWebsites: number }>([{
+      $group: {
+        _id: null,
+        totalWebsites: { $sum: 1 },
+        activeWebsites: { $sum: { $cond: [{ $eq: ['$paused', false] }, 1, 0] } },
+      },
+    }]),
     AuditRun.aggregate<AuditFacet>([
       {
         $facet: {
@@ -99,8 +103,8 @@ export async function fetchOverviewSnapshot(monthStart: Date, sevenDaysStart: Da
     recentOrders,
     userStats,
     recentUsers,
-    totalWebsites,
-    activeWebsites,
+    totalWebsites: siteStats?.totalWebsites ?? 0,
+    activeWebsites: siteStats?.activeWebsites ?? 0,
     auditStats,
   }
 }

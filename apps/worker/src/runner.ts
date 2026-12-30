@@ -16,11 +16,19 @@ export async function processOne(execute = crawl) {
   if (!claim) return false
   const { run, leaseToken } = claim
   const guard = { _id: run.id, leaseToken, status: 'running' } as const
-  const [site, user] = await Promise.all([
-    Website.findOne({ _id: run.websiteId, ownerId: run.ownerId }),
-    User.findOne({ _id: run.ownerId, disabledAt: null }).select('plan membership billing limitsPending'),
-  ])
-  const plan = user && accessPlan(await freshAccount(user))
+  let site
+  let plan
+  try {
+    const [foundSite, user] = await Promise.all([
+      Website.findOne({ _id: run.websiteId, ownerId: run.ownerId }),
+      User.findOne({ _id: run.ownerId, disabledAt: null }).select('plan membership billing limitsPending'),
+    ])
+    site = foundSite
+    plan = user && accessPlan(await freshAccount(user))
+  } catch (error) {
+    await AuditRun.updateOne(guard, { $set: { status: 'queued' }, $unset: release }).catch(() => {})
+    throw error
+  }
 
   async function skip(error: string) {
     // Leave a distinct slot when a user resumes a site that was paused before dispatch.

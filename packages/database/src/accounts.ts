@@ -4,7 +4,11 @@ import { offerSchema } from './billing.ts'
 const userSchema = new Schema({
   name: { type: String, trim: true, maxlength: 60 },
   email: { type: String, required: true, unique: true, lowercase: true, trim: true },
-  passwordHash: { type: String, required: true, select: false },
+  passwordHash: { type: String, select: false },
+  oauth: {
+    type: new Schema({ google: String, github: String }, { _id: false }),
+    default: undefined,
+  },
   role: { type: String, enum: ['user', 'admin'] as const, default: 'user', required: true },
   developmentOnly: Boolean,
   plan: { type: String, default: 'Free', required: true },
@@ -30,8 +34,15 @@ const userSchema = new Schema({
   resetExpiresAt: { type: Date, select: false },
 }, { timestamps: true })
 userSchema.index({ resetHash: 1 }, { unique: true, sparse: true })
+userSchema.index({ 'oauth.google': 1 }, { unique: true, sparse: true })
+userSchema.index({ 'oauth.github': 1 }, { unique: true, sparse: true })
 userSchema.index({ 'membership.endsAt': 1 }, { sparse: true })
+userSchema.index({ limitsPending: 1 }, { sparse: true })
+userSchema.index({ 'billing.currentEnd': 1 }, { sparse: true })
 userSchema.index({ 'billing.subscriptionId': 1 }, { unique: true, sparse: true })
+userSchema.index({ role: 1, createdAt: -1 })
+userSchema.index({ disabledAt: 1, createdAt: -1 })
+userSchema.index({ createdAt: -1 })
 
 // One document per sign-in. Rotating the hash preserves the session's original expiry.
 const sessionSchema = new Schema({

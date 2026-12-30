@@ -204,7 +204,6 @@ export function Websites({ user }: { user: Account }) {
   const location = useLocation()
   const navigate = useNavigate()
   const [draft, setDraft] = useState(() => location.state?.owner === user.id ? location.state.draft : null)
-  const [added, setAdded] = useState('')
   const client = useQueryClient()
   const queryKey = ['websites', user.id]
   const [editor, setEditor] = useState<WebsiteInfo | 'new' | null>(null)
@@ -261,8 +260,6 @@ export function Websites({ user }: { user: Account }) {
   const used = plan.siteLimit === null ? count + ' added' : count > plan.siteLimit
     ? (meta?.activeCount ?? rows.filter(site => !site.paused).length) + ' of ' + plan.siteLimit + ' active'
     : count + ' of ' + plan.siteLimit + ' used'
-  const faster = rows.filter(row => !row.paused && row.intervalMinutes > plan.minInterval)
-  const frequency = schedules.find(row => row.minutes === plan.minInterval)?.label
   const editing = editor && editor !== 'new' ? editor :
     draft?.siteId ? rows.find(site => site.id === draft.siteId) : undefined
   const addModal = !empty && (editor === 'new' || (!!draft && !full && !draft.siteId))
@@ -276,7 +273,6 @@ export function Websites({ user }: { user: Account }) {
   function open(next: typeof editor) {
     setError('')
     clearDraft()
-    setAdded('')
     setDeleting(null)
     setEditor(next)
   }
@@ -307,7 +303,6 @@ export function Websites({ user }: { user: Account }) {
 
   async function save(input: WebsiteInput | { paused: boolean }, site?: WebsiteInfo) {
     if (pending) return
-    setAdded('')
     setPending('paused' in input && site ? site.id : 'form')
     setError('')
     try {
@@ -320,7 +315,6 @@ export function Websites({ user }: { user: Account }) {
       setEditor(null)
       clearDraft()
       if (!site) {
-        setAdded(saved.id)
         toast.success('Website added — first audit queued.')
       } else {
         toast.success('paused' in input ? (saved.paused ? 'Schedule paused.' : 'Schedule resumed.') : 'Website updated.')
@@ -347,7 +341,7 @@ export function Websites({ user }: { user: Account }) {
           <div className="name">Websites</div>
           <p>
             {sites.data && <span>{used}</span>}
-            {(!full || added || empty) && <Link to="/billing">Manage plan</Link>}
+            {(!full || empty) && <Link to="/billing">Manage plan</Link>}
           </p>
         </div>
       </section>
@@ -366,16 +360,10 @@ export function Websites({ user }: { user: Account }) {
               </button>}
             </div>
           </div>
-          {faster.length > 0 && location.state?.planUpdate === plan.name && !modalOpen &&
-            <div className="saved-site">
-              <Icon name="clock" />
-              <span>{plan.name} includes {frequency?.toLowerCase()} audits. Existing schedules have stayed the same.</span>
-              <button className="text-button" onClick={() => open(faster[0])}>Review schedule</button>
-            </div>}
           {empty && <ol className="first-steps">
             <li>Add a public URL</li><li>First audit starts automatically</li><li>Open the report for your score and fixes</li>
           </ol>}
-          {full && !empty && !added && <div className="limit-message">
+          {full && !empty && <div className="limit-message">
             <span>{plan.name} includes {plan.siteLimit} {plan.siteLimit === 1 ? 'website' : 'websites'}. Edit or delete a site to free a slot.</span>
             <Link to="/billing">Upgrade for more <Icon name="arrow" size={15} /></Link>
           </div>}
@@ -386,11 +374,6 @@ export function Websites({ user }: { user: Account }) {
           <span className="sr-only" role="status">
             {pending === 'form' ? 'Saving website' : pending ? 'Updating schedule' : ''}
           </span>
-          {added && <div className="saved-site" role="status">
-            <Icon name="check" /><span>Website added. {rows.find(row => row.id === added)?.active
-              ? 'Your first audit is on its way.' : 'Your first audit has finished.'}</span>
-            <Link to={'/websites/' + added}>Open live report <Icon name="arrow" size={16} /></Link>
-          </div>}
           {(meta?.pausedByPlanCount ?? 0) > 0 && <p className="field-hint">For sites paused by your plan, choose a supported interval and free an active slot before resuming.</p>}
           {error && !empty && !modalOpen && !deleting && <p role="alert" className="form-error">{error}</p>}
           {!empty && !rows.length && debouncedSearch.trim() && <p className="field-hint">No websites match "{debouncedSearch.trim()}".</p>}

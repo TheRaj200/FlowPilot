@@ -17,27 +17,59 @@ async function findSite(ownerId: string, id: unknown) {
   return site
 }
 
-function summary(run: InstanceType<typeof AuditRun>) {
+type RunSummaryDoc = {
+  _id: unknown
+  url: string
+  status: string
+  createdAt: Date
+  attempts: number
+  retryAt?: Date | null
+  retries: unknown[]
+  finishedAt?: Date | null
+  score?: number | null
+  error?: string | null
+}
+
+function summary(run: RunSummaryDoc) {
   return {
-    id: run.id, url: run.url, status: run.status, createdAt: run.createdAt,
+    id: String(run._id), url: run.url, status: run.status, createdAt: run.createdAt,
     attempts: run.attempts, retryAt: run.retryAt ?? null, retries: run.retries,
     finishedAt: run.finishedAt ?? null, score: run.score ?? null, error: run.error ?? null,
   }
 }
 
 export async function history(ownerId: string, id: unknown, cursor: unknown) {
-  const site = await findSite(ownerId, id)
-  // Slots are unique per website. Server upserts and client inserts can generate
-  // ObjectIds in a different order, particularly within the same second.
-  const scope = { ownerId, websiteId: site.id }
-  const previous = cursor ? await AuditRun.findOne({ ...scope, _id: validId(cursor) }).select('createdAt scheduledFor').lean() : null
-  if (cursor && !previous) throw new SiteConflict('REPORT_NOT_FOUND', 404)
-  const filter = previous ? { ...scope, $or: [
-    { createdAt: { $lt: previous.createdAt } },
-    { createdAt: previous.createdAt, scheduledFor: { $lt: previous.scheduledFor } },
-  ] } : scope
-  const rows = await AuditRun.find(filter).select('-report -ai')
-    .sort({ createdAt: -1, scheduledFor: -1 }).limit(pageSize + 1)
+  const siteId = validId(id)
+  const scope = { ownerId, websiteId: siteId }
+  const sitePromise = Website.findOne({ _id: siteId, ownerId }).select('url paused nextRunAt').lean()
+  let rows: RunSummaryDoc[]
+  const siteQuery = sitePromise.then(site => {
+    if (!site) throw new SiteConflict('SITE_NOT_FOUND', 404)
+    return site
+  })
+  if (!cursor) {
+    const [site, fetched] = await Promise.all([
+      siteQuery,
+      AuditRun.find(scope).select('-report -ai').sort({ createdAt: -1, scheduledFor: -1 }).limit(pageSize + 1).lean(),
+    ])
+    rows = fetched
+    return {
+      url: publicAddress(site.url), paused: site.paused, nextRunAt: site.nextRunAt,
+      runs: rows.slice(0, pageSize).map(summary), hasMore: rows.length > pageSize,
+    }
+  }
+  const [site, previous] = await Promise.all([
+    siteQuery,
+    AuditRun.findOne({ ...scope, _id: validId(cursor) }).select('createdAt scheduledFor').lean(),
+  ])
+  if (!previous) throw new SiteConflict('REPORT_NOT_FOUND', 404)
+  rows = await AuditRun.find({
+    ...scope,
+    $or: [
+      { createdAt: { $lt: previous.createdAt } },
+      { createdAt: previous.createdAt, scheduledFor: { $lt: previous.scheduledFor } },
+    ],
+  }).select('-report -ai').sort({ createdAt: -1, scheduledFor: -1 }).limit(pageSize + 1).lean()
   return {
     url: publicAddress(site.url), paused: site.paused, nextRunAt: site.nextRunAt,
     runs: rows.slice(0, pageSize).map(summary), hasMore: rows.length > pageSize,

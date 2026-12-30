@@ -15,6 +15,8 @@ const websiteSchema = new Schema({
 
 websiteSchema.index({ ownerId: 1, url: 1 }, { unique: true })
 websiteSchema.index({ ownerId: 1, slot: 1 }, { unique: true })
+websiteSchema.index({ ownerId: 1, paused: 1 })
+websiteSchema.index({ ownerId: 1, pausedByPlan: 1 })
 websiteSchema.index({ paused: 1, nextRunAt: 1 })
 
 export const Website = model('Website', websiteSchema)

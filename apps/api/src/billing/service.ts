@@ -19,22 +19,30 @@ export function plusMonth(start: Date) {
 }
 
 export async function billingInfo(owner: string, gateway?: Gateway) {
-  const user = await freshAccount(await User.findById(owner).orFail())
-  const [pending, offers, payments, sites, active] = await Promise.all([
-    BillingOrder.findOne({ ownerId: owner, open: true }), catalog(),
-    BillingOrder.find({ ownerId: owner, status: { $in: ['paid', 'refunded'] } }).sort({ createdAt: -1 }).limit(25),
-    Website.countDocuments({ ownerId: owner }), Website.countDocuments({ ownerId: owner, paused: false }),
+  const { ownerId } = Website.castObject({ ownerId: owner })
+  const [rawUser, pending, offers, payments, [siteCounts]] = await Promise.all([
+    User.findById(owner).select('-passwordHash -reset').orFail(),
+    BillingOrder.findOne({ ownerId: owner, open: true }).lean(),
+    catalog(),
+    BillingOrder.find({ ownerId: owner, status: { $in: ['paid', 'refunded'] } }).sort({ createdAt: -1 }).limit(25).lean(),
+    Website.aggregate<{ sites: number; active: number }>([
+      { $match: { ownerId } },
+      { $group: { _id: null, sites: { $sum: 1 }, active: { $sum: { $cond: [{ $eq: ['$paused', false] }, 1, 0] } } } },
+    ]),
   ])
+  const user = await freshAccount(rawUser)
+  const sites = siteCounts?.sites ?? 0
+  const active = siteCounts?.active ?? 0
   return {
     provider: gateway && (!pending || pending.provider === gateway.provider) ? gateway.provider : 'unavailable',
     usage: { sites, active },
     receipts: payments.map(row => ({
-      orderId: row.id, paymentId: row.paymentId ?? null, plan: row.offer.name, amount: row.offer.amount,
+      orderId: String(row._id), paymentId: row.paymentId ?? null, plan: row.offer.name, amount: row.offer.amount,
       status: row.status, provider: row.provider, paidAt: row.paidAt ?? (row.status === 'paid' ? row.updatedAt : row.createdAt),
       endsAt: row.endsAt ?? null,
     })),
     plan: user.plan, membership: user.membership ?? null, catalog: offers,
-    pending: pending ? { orderId: pending.id, offer: pending.offer, status: pending.status } : null,
+    pending: pending ? { orderId: String(pending._id), offer: pending.offer, status: pending.status } : null,
   }
 }
 

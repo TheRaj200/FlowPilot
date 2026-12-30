@@ -8,6 +8,17 @@ export default defineConfig(({ mode }) => {
   const { PORT = '4000' } = loadEnv(mode, root, 'PORT')
   return {
     plugins: [react(), tailwindcss()],
+    build: {
+      rollupOptions: {
+        output: {
+          manualChunks(id) {
+            if (/[/\\]node_modules[/\\](react|react-dom|react-router|scheduler)[/\\]/.test(id)) return 'react-vendor'
+            if (/[/\\]node_modules[/\\](@tanstack|zod)[/\\]/.test(id)) return 'query-vendor'
+            return undefined
+          },
+        },
+      },
+    },
     server: {
       host: '0.0.0.0',
       port: 5173,

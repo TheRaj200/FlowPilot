@@ -93,7 +93,7 @@ flowchart LR
   Web["React 19 + Vite SPA\n(apps/web · :5173)"] -->|"/api/v1/*"| Api["Express 5 REST API\n(apps/api · :4000 / Vercel)"]
   Api -->|"Sessions · Orders · Sites"| Db[("MongoDB\nLocal or Atlas")]
   Api -->|"Orders & Webhooks"| Rzp["Razorpay Gateway"]
-  Api -->|"Reset & Purchase Mail"| Mail["Brevo REST API"]
+  Api -->|"Reset & Purchase Mail"| Mail["Brevo SMTP or REST API"]
   Worker["Background Worker\n(apps/worker · Render)"] -->|"Poll Queue & Save Reports"| Db
   Worker -->|"SSRF-Safe Crawl"| Sites["Public Websites"]
   Worker -->|"AI Fix Suggestions"| Gemini["Google Gemini"]
@@ -174,7 +174,7 @@ npm run make-admin -- admin@example.com
 Sign out and sign back in to access `/admin`.
 
 ### 5. Local Password Reset Testing
-Without `BREVO_*` credentials set, password reset links are written automatically to `.local/last-reset.txt` during local development. Open the full URL (including `#token`) in your browser.
+For offline development on localhost, leave the Brevo sender email, SMTP login, SMTP key and API key blank. The app writes the latest reset link to `.local/last-reset.txt` and indicates local delivery on the form. Open the full URL including the fragment on the same computer. Treat this file as a secret. Configured Brevo accounts never fall back to file delivery.
 
 ---
 
@@ -194,9 +194,15 @@ Copy [`.env.example`](.env.example) to `.env` for local runs or configure these 
 | `FLOWPILOT_GEMINI_API_KEY` | Optional (Worker) | Google AI Studio key for Pro/Business AI fix suggestions |
 | `FLOWPILOT_RENDER` | Optional (Worker) | Set to `off` for HTML-only audits on hosts without Chrome/Playwright |
 | `FLOWPILOT_CHROME_PATH` | Optional (Worker) | Custom path to Chrome/Chromium executable |
-| `BREVO_API_KEY` | Optional (Mail) | Brevo v3 API key (`xkeysib-...`) for reset & purchase emails |
+| `BREVO_SMTP_LOGIN` | Optional (Mail) | Login shown in Brevo SMTP settings |
+| `BREVO_SMTP_KEY` | Optional (Mail) | SMTP key for that login, stored server-side |
+| `BREVO_API_KEY` | Optional (Mail) | Brevo transactional API key when both SMTP fields are blank |
 | `BREVO_SENDER_EMAIL` | Optional (Mail) | Verified sender email address configured in Brevo |
 | `BREVO_SENDER_NAME` | Optional (Mail) | Sender display name (defaults to `FlowPilot`) |
+| `GOOGLE_CLIENT_ID` | Optional (OAuth) | Google Cloud OAuth 2.0 Client ID |
+| `GOOGLE_CLIENT_SECRET` | Optional (OAuth) | Google Cloud OAuth 2.0 Client Secret |
+| `GITHUB_CLIENT_ID` | Optional (OAuth) | GitHub OAuth App Client ID |
+| `GITHUB_CLIENT_SECRET` | Optional (OAuth) | GitHub OAuth App Client Secret |
 
 ---
 
@@ -242,11 +248,22 @@ FlowPilot is pre-configured for a **100% free tier** deployment:
 
 ---
 
-## ✉️ Brevo Setup (Password Reset & Purchase Receipts)
+## ✉️ Brevo & OAuth Setup (Email + Google / GitHub Login)
 
-1. Create a free Brevo account (300 emails/day free, no custom domain required).
-2. Verify your sender address under **Senders, Domains & IPs → Senders** and set it as `BREVO_SENDER_EMAIL`.
-3. Generate an API key under **SMTP & API → API Keys** (`xkeysib-...`) and set it as `BREVO_API_KEY` (no external dashboard templates needed — FlowPilot renders clean HTML and plain-text emails automatically).
+### Brevo (Password Reset & Purchase Receipts)
+1. Verify the sender address in Brevo and set `BREVO_SENDER_EMAIL` in the server environment.
+2. For [SMTP](https://help.brevo.com/hc/en-us/articles/7924908994450-Send-transactional-emails-using-Brevo-SMTP), use the login shown under **SMTP & API → SMTP** as `BREVO_SMTP_LOGIN` and a dedicated SMTP key as `BREVO_SMTP_KEY`. FlowPilot uses TLS on port 465. For REST, leave both SMTP fields blank and use `BREVO_API_KEY` with transactional email permissions. The app never retries a failed send through another transport.
+3. Run `npm run mail:check` after editing `.env`. It verifies the SMTP login or uses [Brevo's REST sandbox](https://developers.brevo.com/docs/using-sandbox-mode) without sending a message. Restart the API to load new environment values.
+4. If the check reports an IP block, review [Brevo's Authorized IPs](https://app.brevo.com/security/authorised_ips) for the selected transport and the server's outbound address. The app cannot send from a blocked address. A successful connection check alone does not establish inbox delivery.
+5. Set `APP_ORIGIN` to the web app address where recipients open the reset link. A loopback address only works on the computer running FlowPilot.
+
+### Google & GitHub OAuth (Stateless Passport.js)
+FlowPilot uses `passport-google-oauth20` and `passport-github2` with `session: false` and signed `HttpOnly` CSRF state cookies, issuing the same rotating JWT cookies used by password auth (fully serverless-compatible).
+1. **Google Cloud Console → Credentials → OAuth 2.0 Client ID**:
+   - Authorized redirect URIs: `http://127.0.0.1:5173/api/v1/auth/google/callback` (local) and `https://your-app.vercel.app/api/v1/auth/google/callback` (prod).
+2. **GitHub → Settings → Developer settings → OAuth Apps**:
+   - Authorization callback URL: `http://127.0.0.1:5173/api/v1/auth/github/callback` (local) and `https://your-app.vercel.app/api/v1/auth/github/callback` (prod).
+3. Add `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GITHUB_CLIENT_ID`, and `GITHUB_CLIENT_SECRET` to `.env` and Vercel Environment Variables.
 
 ---
 
@@ -257,10 +274,3 @@ Run the full quality gate before pushing:
 npm run check
 ```
 Validates **ESLint** (`--max-warnings=0`), **Vitest** (`18` test files, `130` tests with isolated `mongodb-memory-server-core` databases), **TypeScript** (`tsc --noEmit`), **Vite build**, and **HTTP smoke test** (`scripts/smoke.ts`).
-
----
-
-## 📚 Further Documentation
-
-- [Design Decisions](DECISIONS.md) — Scoring methodology, architecture choices, and live audit examples
-- [Security Notes](SECURITY.md) — Threat model, SSRF defenses, worker isolation, and AI data boundaries

@@ -7,5 +7,6 @@ export const timeLabel = (iso: string) => clock.format(new Date(iso))
 export function refreshAfter(next: string, active: boolean, retryAt?: string | null) {
   if (active && !retryAt) return 2_000
   const delay = Date.parse(retryAt ?? next) - Date.now()
+  if (delay < 0) return Math.min(2_000 + Math.floor(-delay / 4), 30_000)
   return Math.max(2_000, Math.min(delay + 500, 60_000))
 }

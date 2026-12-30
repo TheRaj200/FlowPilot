@@ -49,6 +49,8 @@ runSchema.index({ websiteId: 1 }, {
 runSchema.index({ status: 1, retryAt: 1, scheduledFor: 1 })
 runSchema.index({ status: 1, leaseUntil: 1, scheduledFor: 1 })
 runSchema.index({ ownerId: 1, websiteId: 1, createdAt: -1, scheduledFor: -1 })
+runSchema.index({ status: 1, createdAt: -1 })
+runSchema.index({ createdAt: -1 })
 runSchema.index({ 'ai.status': 1, 'ai.retryAt': 1, 'ai.leaseUntil': 1 }, { sparse: true })
 
 export const AuditRun = model('AuditRun', runSchema)

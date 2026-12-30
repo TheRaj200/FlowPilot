@@ -2,8 +2,7 @@
 export function Lake() {
   return (
     <div className="lake" aria-hidden="true">
-      <div className="hills day" />
-      <div className="hills night" />
+      <div className="hills" />
       <svg className="flock" viewBox="0 0 120 44" fill="none" stroke="currentColor" strokeLinecap="round" strokeWidth="1.65">
         <path d="M2 23q6 0 10 5 4-6 10-7M29 11q6 0 9 4 2-4 8-5M67 29q4 0 7 3 2-3 6-3M102 5q4 0 7 3 3-4 6-4" />
       </svg>

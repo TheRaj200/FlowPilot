@@ -192,6 +192,7 @@ async function inspect(input: string, download: typeof readPublic, spacingMs: nu
   }
   for (const href of candidates) add(href, false)
   for (const address of listed) {
+    if (paths.size >= 25) break
     const href = candidate(address, home.url)
     if (href) add(href, true)
   }

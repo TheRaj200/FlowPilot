@@ -7,8 +7,11 @@ import { AuditRun } from './audits.ts'
 let initialized = false
 
 export async function connectDatabase(uri: string) {
-  await mongoose.connect(uri, { serverSelectionTimeoutMS: 5_000 })
-  await Promise.all([User.init(), Session.init(), Website.init(), BillingEvent.init(), BillingPlan.init(), BillingOrder.init(), AuditRun.init()])
+  const serverless = Boolean(process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME)
+  await mongoose.connect(uri, { serverSelectionTimeoutMS: 5_000, maxPoolSize: serverless ? 10 : 25 })
+  if (process.env.NODE_ENV !== 'production') {
+    await Promise.all([User.init(), Session.init(), Website.init(), BillingEvent.init(), BillingPlan.init(), BillingOrder.init(), AuditRun.init()])
+  }
   initialized = true
 }
 

@@ -77,6 +77,18 @@
 .primary:hover svg, .profile a:hover svg { transform:translateX(4px); }
 .auth-content p + .primary { margin-top:24px; }
 .auth-switch { text-align:center; margin-top:28px; font-size:15px; }
+.oauth-divider { display:flex; align-items:center; gap:12px; margin:20px 0 14px; color:var(--muted); font-size:13px; }
+.oauth-divider::before, .oauth-divider::after { content:''; flex:1; height:1px; background:var(--line); }
+.oauth-row { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
+.auth-content .oauth-btn {
+  display:inline-flex; align-items:center; justify-content:center; gap:9px; min-height:46px; padding:0 14px;
+  border:1px solid light-dark(#b9c7be,#445951); border-radius:10px;
+  background:light-dark(#fff,#1a2824); color:var(--ink); font-size:14px; font-weight:640; text-decoration:none;
+  transition:background-color .2s, border-color .2s, transform .2s var(--ease);
+}
+.auth-content .oauth-btn:hover { background:var(--wash); border-color:var(--pine); text-decoration:none; }
+.auth-content .oauth-btn:active { transform:scale(.98); }
+@media(max-width:390px) { .oauth-row { grid-template-columns:1fr; } }
 .form-error, .danger { color:var(--rust); font-size:15px; }
 .text-button, .danger { min-height:44px; font-weight:650; }
 .sent-icon { border-radius:50%; padding:14px; width:fit-content; margin-bottom:24px; background:var(--tint); color:var(--pine); }

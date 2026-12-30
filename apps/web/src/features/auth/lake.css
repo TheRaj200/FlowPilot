@@ -24,9 +24,7 @@
   overflow:hidden;
   animation:rise 1.05s var(--ease);
 }
-.lake .hills { background-size:100% 100%; transition:opacity .64s var(--ease); }
-.lake .day { background-image:url('../../assets/lake-small-light.webp'); }
-.lake .night { background-image:url('../../assets/lake-small-dark.webp'); opacity:0; }
+.lake .hills { background-size:100% 100%; background-image:url('../../assets/lake-small-light.webp'); transition:opacity .64s var(--ease); }
 .lake .boat {
   --mast:#27453e;
   --sail:#ca4727;
@@ -39,8 +37,8 @@
 }
 .lake .reflection { animation:ripple 2.5s ease-in-out infinite alternate; }
 .lake .flock { position:absolute; width:8%; left:60%; top:23%; color:#27453e; animation:soar 21s ease-in-out infinite alternate; transition:opacity .6s; }
-:root[data-theme="dark"] .lake .day, :root[data-theme="dark"] .lake .flock { opacity:0; }
-:root[data-theme="dark"] .lake .night { opacity:1; }
+:root[data-theme="dark"] .lake .hills { background-image:url('../../assets/lake-small-dark.webp'); }
+:root[data-theme="dark"] .lake .flock { opacity:0; }
 :root[data-theme="dark"] .lake .boat { --mast:#dce1c4; --sail:#eae1c1; --hull:#041e1d; }
 @keyframes sail { from { transform:translateX(-75%) } to { transform:translateX(90%) } }
 @keyframes ripple { from { opacity:.6 } to { opacity:.1; transform:translateX(2px) } }
@@ -48,8 +46,8 @@
 @media(max-width:800px) {
   .lake-layout .auth-content h1 { font-size:clamp(38px,10vw,48px); }
   .lake { width:122%; right:0; }
-  .lake .day { background-image:url('../../assets/lake-mid-light.webp'); }
-  .lake .night { background-image:url('../../assets/lake-mid-dark.webp'); }
+  .lake .hills { background-image:url('../../assets/lake-mid-light.webp'); }
+  :root[data-theme="dark"] .lake .hills { background-image:url('../../assets/lake-mid-dark.webp'); }
   .lake .boat { width:4.4%; left:62%; top:73%; }
   .lake .flock { width:12%; left:37%; top:22%; }
 }

@@ -1,35 +1,31 @@
 import { useState } from 'react'
 import { Link } from 'react-router'
 import { toast } from 'react-hot-toast'
+import type { Account } from '@flowpilot/shared/accounts'
 import { renewalWindow, type BillingView, type Receipt } from '@flowpilot/shared/billing'
 import { schedules } from '@flowpilot/shared/plans'
 import { Icon } from '../../components/Icon.tsx'
 import { Pagination } from '../../components/Pagination.tsx'
 import type { Intent } from './journey.ts'
 import { price } from './price.ts'
+import { buildReceiptPdf } from './receiptPdf.ts'
 
 export const date = (value: string | number) => new Date(value).toLocaleDateString('en-GB', {
   day: 'numeric', month: 'short', year: 'numeric',
 })
 
-function download(row: Receipt) {
-  const body = [
-    'FlowPilot    /    Test payment receipt', 'No real money was charged.', '',
-    'Plan     ' + row.plan, 'Amount   INR ' + (row.amount / 100).toFixed(2),
-    'Status   ' + row.status, 'Date     ' + new Date(row.paidAt).toUTCString(),
-    'Mode     ' + (row.provider === 'demo' ? 'Local demo' : 'Razorpay Test Mode'),
-    'Order    ' + row.orderId, 'Payment  ' + (row.paymentId ?? 'Unavailable'),
-    'Access through    ' + (row.endsAt ? new Date(row.endsAt).toUTCString() : 'See membership'),
-  ].join('\r\n')
+function download(row: Receipt, account?: Pick<Account, 'email' | 'name'>) {
+  const bytes = buildReceiptPdf(row, account)
+  const pdfBuffer = new Uint8Array(bytes).buffer
   const a = document.createElement('a')
-  a.href = URL.createObjectURL(new Blob([body], { type: 'text/plain;charset=utf-8' }))
-  a.download = 'FlowPilot-' + row.orderId + '.txt'
+  a.href = URL.createObjectURL(new Blob([pdfBuffer], { type: 'application/pdf' }))
+  a.download = 'FlowPilot-' + row.orderId + '.pdf'
   a.click()
   setTimeout(() => URL.revokeObjectURL(a.href), 1000)
-  toast.success('Receipt downloaded.')
+  toast.success('Receipt PDF downloaded.')
 }
 
-export function Payments({ rows }: { rows: Receipt[] }) {
+export function Payments({ rows, account }: { rows: Receipt[]; account?: Pick<Account, 'email' | 'name'> }) {
   const [page, setPage] = useState(1)
   if (!rows.length) return null
   const pageSize = 5
@@ -43,7 +39,7 @@ export function Payments({ rows }: { rows: Receipt[] }) {
       <div><strong>{row.plan}</strong><small>{row.paymentId || row.orderId}</small></div>
       <strong>{price(row.amount)}</strong>
       <span>{row.status === 'paid' ? 'Paid' : 'Refunded'}</span>
-      <button type="button" className="text-button" onClick={() => download(row)}>Download receipt <Icon name="download" size={16} /></button>
+      <button type="button" className="text-button" onClick={() => download(row, account)}>Download receipt <Icon name="download" size={16} /></button>
     </li>)}</ul>
     <Pagination page={current} totalPages={totalPages} total={rows.length} pageSize={pageSize} onChange={setPage} />
     {rows.length === 25 && <p className="field-hint">Showing the latest 25 payments.</p>}

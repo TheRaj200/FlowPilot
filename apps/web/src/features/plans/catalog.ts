@@ -9,7 +9,7 @@ export function useCatalog() {
       if (!response.ok) throw new Error('Cannot load plans')
       return offer.array().min(1).parse((await response.json()).data)
     },
-    staleTime: 10000, refetchInterval: 30000, retry: 1,
+    staleTime: 60_000, retry: 1,
   })
 }
 

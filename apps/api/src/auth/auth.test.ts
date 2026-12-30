@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto'
-import { beforeAll, afterAll, beforeEach, describe, expect, it } from 'vitest'
+import { beforeAll, afterAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { MongoMemoryServer } from 'mongodb-memory-server-core'
 import request, { type Response } from 'supertest'
 import { Session, User } from '@flowpilot/database/accounts'
@@ -7,6 +7,8 @@ import { BillingOrder } from '@flowpilot/database/billing'
 import { connectDatabase, disconnectDatabase } from '@flowpilot/database/connection'
 import { binary } from '../../../../scripts/mongo.ts'
 import { createApp } from '../app.ts'
+import { MailError } from '../mail/brevo.ts'
+import { oauthSignIn } from './accounts.ts'
 
 const origin = 'http://127.0.0.1:5173'
 const secret = randomBytes(48).toString('hex')
@@ -111,6 +113,43 @@ describe('account lifecycle with isolated MongoDB', () => {
     await post('refresh', {}, second).expect(401)
   })
 
+  it('reports an IP block before issuing tokens and gives identical responses for unknown emails', async () => {
+    await post('signup', details).expect(201)
+    const sendReset = vi.fn()
+    const verifyMail = vi.fn().mockRejectedValue(new MailError('MAIL_IP_BLOCKED', 'Blocked'))
+    app = createApp(undefined, { origin, secret, sendReset, verifyMail })
+    const known = await post('forgot', { email: details.email }).expect(503)
+    const unknown = await post('forgot', { email: 'nobody@example.org' }).expect(503)
+    expect(known.body).toEqual({ error: { code: 'MAIL_IP_BLOCKED' } })
+    expect(unknown.body).toEqual(known.body)
+    expect(sendReset).not.toHaveBeenCalled()
+    expect(await User.countDocuments({ resetHash: { $exists: true } })).toBe(0)
+    const remote = 'https://flowpilot.example'
+    const hosted = createApp(undefined, { origin: remote, secret, sendReset, verifyMail })
+    await request(hosted).post(path + 'forgot').set({ ...headers, Origin: remote })
+      .send({ email: details.email }).expect(503, { error: { code: 'MAIL_UNAVAILABLE' } })
+  })
+
+  it('keeps the earlier link usable if delivery fails, with details only for the signed-in owner', async () => {
+    const owner = jar(await post('signup', details))
+    await post('forgot', { email: details.email }).expect(202, { data: { delivery: 'email' } })
+    const sendReset = vi.fn().mockRejectedValue(new MailError('MAIL_UNAVAILABLE', 'Send failed'))
+    app = createApp(undefined, { origin, secret, sendReset })
+    await post('forgot', { email: details.email }, owner).expect(503, { error: { code: 'MAIL_UNAVAILABLE' } })
+    const anonymous = await post('forgot', { email: details.email }).expect(202)
+    const unknown = await post('forgot', { email: 'nobody@example.org' }).expect(202)
+    expect(anonymous.body).toEqual(unknown.body)
+    await post('reset', { token: resetToken, password: 'updated password' }).expect(204)
+  })
+
+  it('uses the file hint only for the explicit local inbox and never returns a token', async () => {
+    const sendReset = vi.fn()
+    app = createApp(undefined, { origin, secret, sendReset, resetDelivery: 'file' })
+    await post('signup', details).expect(201)
+    await post('forgot', { email: details.email }).expect(202, { data: { delivery: 'file' } })
+    expect(sendReset).toHaveBeenCalledOnce()
+  })
+
   it('accepts a reset link once even under concurrent requests and invalidates other sessions', async () => {
     const first = jar(await post('signup', details))
     const second = jar(await post('login', details))
@@ -183,5 +222,49 @@ describe('account lifecycle with isolated MongoDB', () => {
       .send({ currentPassword: details.password, newPassword: 'brand new password' }).expect(200))
     expect((await session(rotated)).body.data.email).toBe('raj.updated@example.org')
     expect((await session(other)).body.data).toBeNull()
+  })
+
+  it('creates OAuth accounts without passwords, links existing emails, and protects state callbacks', async () => {
+    const providers = await request(app).get('/api/v1/auth/providers').expect(200)
+    expect(providers.body.data).toEqual({ google: false, github: false })
+
+    const unconfigured = await request(app).get('/api/v1/auth/google').expect(302)
+    expect(unconfigured.headers.location).toBe(`${origin}/login?oauthError=unavailable`)
+
+    const oauthApp = createApp(undefined, {
+      secret,
+      origin,
+      oauth: {
+        google: { clientID: 'g-id', clientSecret: 'g-sec' },
+        github: { clientID: 'gh-id', clientSecret: 'gh-sec' },
+      },
+    })
+    const configured = await request(oauthApp).get('/api/v1/auth/providers').expect(200)
+    expect(configured.body.data).toEqual({ google: true, github: true })
+
+    const start = await request(oauthApp).get('/api/v1/auth/google?plan=Pro').expect(302)
+    expect(start.headers.location).toContain('accounts.google.com')
+    expect(String(start.headers['set-cookie'])).toContain('fp_oauth_state=')
+
+    const badCallback = await request(oauthApp).get('/api/v1/auth/google/callback?state=tampered').expect(302)
+    expect(badCallback.headers.location).toBe(`${origin}/login?oauthError=invalid_state`)
+
+    const created = await oauthSignIn({ provider: 'google', providerId: 'g-123', email: 'oauth@example.org', name: 'OAuth User' })
+    expect(created.ok).toBe(true)
+    await post('login', { email: 'oauth@example.org', password: details.password }).expect(401)
+
+    const linked = await oauthSignIn({ provider: 'github', providerId: 'gh-456', email: 'oauth@example.org' })
+    expect(linked.ok && linked.user.id).toBe(created.ok ? created.user.id : '')
+
+    await User.updateOne({ email: 'oauth@example.org' }, { $set: { disabledAt: new Date() } })
+    const blocked = await oauthSignIn({ provider: 'google', providerId: 'g-123', email: 'oauth@example.org' })
+    expect(blocked).toEqual({ ok: false, code: 'disabled' })
+
+    // Linking OAuth onto a previously password-only account clears its unverified password so old credentials cannot sign in.
+    const takeoverEmail = 'takeover@example.org'
+    await post('signup', { email: takeoverEmail, password: details.password }).expect(201)
+    const promoted = await oauthSignIn({ provider: 'google', providerId: 'g-999', email: takeoverEmail })
+    expect(promoted.ok).toBe(true)
+    await post('login', { email: takeoverEmail, password: details.password }).expect(401)
   })
 })

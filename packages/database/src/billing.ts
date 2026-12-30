@@ -29,10 +29,12 @@ const order = new Schema({
 order.index({ ownerId: 1 }, { unique: true, partialFilterExpression: { open: true } })
 order.index({ ownerId: 1, createdAt: -1 })
 order.index({ paymentId: 1 }, { unique: true, sparse: true })
+order.index({ status: 1, paidAt: -1, createdAt: -1 })
 const events = new Schema({
   _id: { type: String, required: true },
   event: { type: String, required: true }, orderId: String, processedAt: Date,
 }, { timestamps: true })
+events.index({ createdAt: 1 }, { expireAfterSeconds: 30 * 86_400 })
 
 export const BillingPlan = model('BillingPlan', catalog)
 export const BillingOrder = model('BillingOrder', order)

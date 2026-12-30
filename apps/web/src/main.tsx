@@ -1,12 +1,14 @@
 import { lazy, StrictMode, Suspense, useLayoutEffect } from 'react'
 import { createRoot } from 'react-dom/client'
-import { BrowserRouter, Link, Route, Routes, useLocation } from 'react-router'
+import { BrowserRouter, Route, Routes, useLocation } from 'react-router'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { Toaster } from 'react-hot-toast'
 import '@fontsource/bebas-neue/latin-400.css'
 import { Home } from './features/home/Home.tsx'
-import { PlanFinder } from './features/plans/PlanFinder.tsx'
-import { AuthForm, AuthLayout } from './features/auth/AuthForm.tsx'
+const PlanFinder = lazy(() => import('./features/plans/PlanFinder.tsx').then(m => ({ default: m.PlanFinder })))
+const AuthLayout = lazy(() => import('./features/auth/AuthForm.tsx').then(m => ({ default: m.AuthLayout })))
+const AuthForm = lazy(() => import('./features/auth/AuthForm.tsx').then(m => ({ default: m.AuthForm })))
+const NotFound = lazy(() => import('./components/NotFound.tsx').then(m => ({ default: m.NotFound })))
 import { Skeleton } from './components/Skeleton.tsx'
 import { initialTheme } from './components/Header.tsx'
 // Keep shared overrides after the workspace styles when the member screens load on demand.
@@ -52,19 +54,12 @@ createRoot(document.getElementById('root')!).render(
             <Route element={<AuthLayout />}>
               <Route path="/forgot-password" element={<AuthForm mode="forgot" key="forgot" />} />
               <Route path="/reset-password" element={<AuthForm mode="reset" key="reset" />} />
-              <Route path="*" element={
-                <section className="auth-content">
-                  <title>Page not found · FlowPilot</title>
-                  <h1>Page not found</h1>
-                  <p>This link may be out of date. Check the address or return to FlowPilot.</p>
-                  <Link className="primary" to="/">Go home</Link>
-                </section>
-              } />
             </Route>
             <Route path="/dashboard" element={<ProtectedArea />} />
             <Route path="/websites/:websiteId" element={<ProtectedArea />} />
             <Route path="/billing" element={<ProtectedArea billing />} />
             <Route path="/admin" element={<ProtectedArea admin />} />
+            <Route path="*" element={<NotFound />} />
           </Routes>
         </Suspense>
         <Toaster position="bottom-right" toastOptions={{

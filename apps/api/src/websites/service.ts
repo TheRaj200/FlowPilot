@@ -70,10 +70,18 @@ export async function listSites(actor: Account, options?: { page: number; limit:
       } },
     ]),
     options ? Promise.all([
-      Website.countDocuments(match),
-      Website.countDocuments({ ownerId: actor.id }),
-      Website.countDocuments({ ownerId: actor.id, paused: false }),
-      Website.countDocuments({ ownerId: actor.id, pausedByPlan: true }),
+      q ? Website.countDocuments(match) : Promise.resolve(-1),
+      Website.aggregate<{ allCount: number; activeCount: number; pausedByPlanCount: number }>([
+        { $match: { ownerId } },
+        {
+          $group: {
+            _id: null,
+            allCount: { $sum: 1 },
+            activeCount: { $sum: { $cond: [{ $eq: ['$paused', false] }, 1, 0] } },
+            pausedByPlanCount: { $sum: { $cond: [{ $eq: ['$pausedByPlan', true] }, 1, 0] } },
+          },
+        },
+      ]),
     ]) : null,
   ])
 
@@ -86,7 +94,11 @@ export async function listSites(actor: Account, options?: { page: number; limit:
     return { ...view(site, recent.find(run => run.status === 'queued' || run.status === 'running')), ...summary }
   })
   if (!options || !counts) return { data }
-  const [total, allCount, activeCount, pausedByPlanCount] = counts
+  const [matchedTotal, [summaryCounts]] = counts
+  const allCount = summaryCounts?.allCount ?? 0
+  const activeCount = summaryCounts?.activeCount ?? 0
+  const pausedByPlanCount = summaryCounts?.pausedByPlanCount ?? 0
+  const total = matchedTotal >= 0 ? matchedTotal : allCount
   return {
     data,
     meta: {

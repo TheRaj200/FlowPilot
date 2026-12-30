@@ -6,13 +6,17 @@ import { credentials, forgotInput, passwordInput, profileInput, resetInput } fro
 import { authenticate, changePassword, disableAccount, enableAccount, listUsers, register, requestReset, updatePassword, updateProfile, type SendReset } from './accounts.ts'
 import { accessSeconds, createSessions, publicAccount } from './sessions.ts'
 import { overviewController } from '../admin/overview.controller.ts'
-import type { SendPurchase } from '../mail/brevo.ts'
+import { MailError, type SendPurchase } from '../mail/brevo.ts'
+import { createOAuth, type OAuthConfig } from './oauth.ts'
 
 export type AuthConfig = {
   secret: string
   origin: string
   sendReset?: SendReset
+  verifyMail?: () => Promise<void>
+  resetDelivery?: 'email' | 'file'
   sendPurchase?: SendPurchase
+  oauth?: OAuthConfig
 }
 
 function fail(res: Response, status: number, code: string) {
@@ -23,6 +27,7 @@ export function accountRoutes(config: AuthConfig) {
   const router = express.Router()
   const local = process.env.NODE_ENV !== 'production' && ['127.0.0.1', 'localhost'].includes(new URL(config.origin).hostname)
   const sessions = createSessions(new TextEncoder().encode(config.secret), local)
+  const oauth = createOAuth(config.origin, config.secret, config.oauth)
   const options = { httpOnly: true, sameSite: 'lax' as const, secure: config.origin.startsWith('https:') }
   const access = { ...options, path: '/api/v1' }
   const refresh = { ...options, path: '/api/v1/auth' }
@@ -31,10 +36,33 @@ export function accountRoutes(config: AuthConfig) {
     message: { error: { code: 'RATE_LIMIT' } },
   })
 
-  function setSession(res: Response, pair: Awaited<ReturnType<typeof sessions.start>>) {
+  function writeCookies(res: Response, pair: Awaited<ReturnType<typeof sessions.start>>) {
     res.cookie('fp_access', pair.access, { ...access, maxAge: accessSeconds * 1000 })
     res.cookie('fp_refresh', pair.refresh, { ...refresh, expires: pair.expiresAt })
+  }
+
+  function setSession(res: Response, pair: Awaited<ReturnType<typeof sessions.start>>) {
+    writeCookies(res, pair)
     res.json({ data: pair.account })
+  }
+
+  router.use(oauth.initialize)
+
+  router.get('/auth/providers', (_req, res) => {
+    res.json({ data: oauth.providers })
+  })
+
+  for (const provider of ['google', 'github'] as const) {
+    router.get(`/auth/${provider}`, oauth.start(provider))
+    router.get(`/auth/${provider}/callback`, oauth.callback(provider, async (res, user, plan) => {
+      writeCookies(res, await sessions.start(user))
+      const dest = user.role === 'admin'
+        ? '/admin'
+        : plan && plan !== 'Free' && plan !== user.plan
+          ? `/billing?select=${encodeURIComponent(plan)}`
+          : '/dashboard'
+      res.redirect(dest)
+    }))
   }
 
   function clear(res: Response) {
@@ -93,12 +121,39 @@ export function accountRoutes(config: AuthConfig) {
     res.sendStatus(204)
   })
 
+  // Check provider availability before any account lookup. Share one check across
+  // concurrent requests and reuse successful checks for up to one minute.
+  let mailReadyUntil = 0
+  let checkingMail: Promise<void> | undefined
+  function mailFailure(res: Response, error: unknown) {
+    console.error(error instanceof MailError ? error.message : 'Password reset delivery unavailable.')
+    return fail(res, 503, local && error instanceof MailError ? error.code : 'MAIL_UNAVAILABLE')
+  }
+
   router.post('/auth/forgot', limit, async (req, res) => {
-    if (!config.sendReset) return fail(res, 503, 'MAIL_UNAVAILABLE')
     const input = forgotInput.safeParse(req.body)
     if (!input.success) return fail(res, 400, 'INVALID_INPUT')
-    await requestReset(input.data.email, config.sendReset)
-    res.sendStatus(202)
+    if (!config.sendReset) return fail(res, 503, 'MAIL_UNAVAILABLE')
+    if (config.verifyMail && Date.now() >= mailReadyUntil) {
+      try {
+        checkingMail ??= config.verifyMail().finally(() => { checkingMail = undefined })
+        await checkingMail
+        mailReadyUntil = Date.now() + 60_000
+      } catch (error) {
+        return mailFailure(res, error)
+      }
+    }
+    try {
+      await requestReset(input.data.email, config.sendReset)
+    } catch (error) {
+      if (!(error instanceof MailError)) throw error
+      mailReadyUntil = 0
+      // A recipient-specific error must not disclose whether someone else's account exists.
+      const actor = await sessions.current(parse(req.headers.cookie ?? '').fp_access)
+      if (actor?.email === input.data.email) return mailFailure(res, error)
+      console.error(error.message)
+    }
+    res.status(202).json({ data: { delivery: local && config.resetDelivery === 'file' ? 'file' : 'email' } })
   })
 
   router.post('/auth/reset', limit, async (req, res) => {
@@ -145,7 +200,7 @@ export function accountRoutes(config: AuthConfig) {
   router.get('/admin/users', async (req, res) => {
     const paged = 'page' in req.query || 'limit' in req.query || 'q' in req.query || 'status' in req.query
     if (!paged) {
-      const users = await User.find().sort({ createdAt: -1 })
+      const users = await User.find().sort({ createdAt: -1 }).limit(500)
       res.json({ data: users.map(user => ({ ...publicAccount(user), disabled: Boolean(user.disabledAt) })) })
       return
     }

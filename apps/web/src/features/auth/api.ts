@@ -8,7 +8,9 @@ const messages: Record<string, string> = {
   INVALID_PASSWORD: 'Your current password is incorrect.',
   INVALID_RESET: 'This link has expired or was already used. Request another link.',
   RATE_LIMIT: 'Too many attempts. Please try again in 15 minutes.',
-  MAIL_UNAVAILABLE: 'Password reset email is unavailable. Please contact support.',
+  MAIL_UNAVAILABLE: 'We can’t send a reset link right now. Try again later.',
+  MAIL_IP_BLOCKED: 'Brevo blocked this server’s IP address. Check Authorized IPs in Brevo before retrying.',
+  MAIL_CREDENTIALS_INVALID: 'Brevo rejected the mail credentials. Check the server configuration before retrying.',
   ACCOUNTS_UNAVAILABLE: 'Accounts are temporarily unavailable. Please try again.',
   SESSION_EXPIRED: 'Your session has expired. Sign in again.',
   FORBIDDEN: 'You do not have access to this action.',
@@ -94,8 +96,12 @@ export const sessionKey = ['session'] as const
 
 export function useSession() {
   return useQuery({
-    queryKey: sessionKey, queryFn: getSession, retry: false,
-    staleTime: 30_000, refetchOnWindowFocus: 'always', refetchInterval: 5 * 60_000,
+    queryKey: sessionKey,
+    queryFn: getSession,
+    retry: (count, error) => error instanceof ApiError && error.code === 'ACCOUNTS_UNAVAILABLE' && count < 2,
+    staleTime: 30_000,
+    refetchOnWindowFocus: true,
+    refetchInterval: 5 * 60_000,
   })
 }
 

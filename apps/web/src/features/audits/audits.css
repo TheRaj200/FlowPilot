@@ -84,7 +84,7 @@
   .metric-label { font-size:14px; }
   .metric-label strong { font-size:18px; }
   .metric-line { margin-top:4px; }
-  .audit-switch { justify-content:space-between; gap:12px; overflow-x:auto; scrollbar-width:none; }
+  .audit-switch { justify-content:space-between; gap:16px; padding-inline:2px 12px; overflow-x:auto; scrollbar-width:none; }
   .audit-switch button { gap:5px; font-size:14px; min-height:48px; white-space:nowrap; flex:none; }
   .audit-page summary { grid-template-columns:1fr 1fr 1fr 18px; gap:8px; }
   .audit-page summary strong { grid-column:1/-1; }

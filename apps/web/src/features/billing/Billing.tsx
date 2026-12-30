@@ -66,7 +66,6 @@ export function Billing({ user }: { user: Account }) {
   const [intent, setIntent] = useState<Intent | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-  const [notice, setNotice] = useState('')
   async function send(body?: object) {
     try {
       return await api('billing', body)
@@ -83,7 +82,11 @@ export function Billing({ user }: { user: Account }) {
     queryKey: key,
     queryFn: async () => billingView.parse((await send()).data),
     retry: false,
-    refetchInterval: state => busy || intent ? false : state.state.data?.pending ? 5000 : 30000,
+    refetchInterval: state => {
+      if (busy || intent) return false
+      const p = state.state.data?.pending
+      return p && p.status !== 'failed' ? 5_000 : 120_000
+    },
     refetchOnWindowFocus: !busy && !intent,
   })
   const data = query.data
@@ -112,10 +115,10 @@ export function Billing({ user }: { user: Account }) {
     void client.invalidateQueries({ queryKey: ['admin', user.id] })
     void client.invalidateQueries({ queryKey: sessionKey })
     if (target) {
+      toast.success(`${data.plan} plan active!${current ? ' Access until ' + date(current.endsAt) + '.' : ''}`)
       navigate(target, {
         replace: true,
-        state: { owner: user.id, planUpdate: data.plan, end: current && date(current.endsAt),
-          draft: location.state?.owner === user.id ? location.state.draft : undefined },
+        state: { owner: user.id, draft: location.state?.owner === user.id ? location.state.draft : undefined },
       })
     }
   }, [client, data, current, location.state, navigate, report, user.plan, user.id])
@@ -125,7 +128,6 @@ export function Billing({ user }: { user: Account }) {
     setIntent(null)
     setBusy(true)
     setError('')
-    setNotice('')
     try {
       await client.cancelQueries({ queryKey: key })
       if (pending && replacesOrder(pending, action)) {
@@ -150,9 +152,9 @@ export function Billing({ user }: { user: Account }) {
       } else result = await send(action)
       const next = billingView.parse(result.data)
       client.setQueryData(key, next)
-      if (action.type === 'cancel') { setNotice('Your current plan stays active until expiry.'); toast.success('Switch to Free scheduled.') }
-      if (action.type === 'undo') { setNotice('Scheduled change removed. Renewal remains manual.'); toast.success('Scheduled change cancelled.') }
-      if (action.type === 'discard' && !next.pending) { setNotice('Checkout cancelled. Your plan is unchanged.'); toast.success('Checkout cancelled.') }
+      if (action.type === 'cancel') toast.success('Switch to Free scheduled. Current plan stays active until expiry.')
+      if (action.type === 'undo') toast.success('Scheduled change cancelled.')
+      if (action.type === 'discard' && !next.pending) toast.success('Checkout cancelled.')
     } catch (error) {
       const msg = error instanceof Error ? error.message : 'Please refresh and try again.'
       setError(msg)
@@ -171,7 +173,7 @@ export function Billing({ user }: { user: Account }) {
   const payment = data.receipts?.find(receipt => receipt.orderId === current?.orderId)
   const message = pending?.status === 'failed' ? 'Payment failed. Your current plan is unchanged.' :
     pending?.status === 'authorized' ? 'Waiting for capture. Refresh status before trying another payment.' :
-    pending ? 'Checkout incomplete. Your current plan is unchanged.' : notice
+    pending ? 'Checkout incomplete. Your current plan is unchanged.' : ''
   return (
     <>
       <section className="hero billing-hero">
@@ -238,7 +240,7 @@ export function Billing({ user }: { user: Account }) {
             )
           })}
         </div>}
-        <Payments rows={data.receipts ?? []} />
+        <Payments rows={data.receipts ?? []} account={user} />
       </section>
       {intent && !blocked && <Confirm action={intent} data={data} close={() => setIntent(null)} submit={result => run(intent, result)} />}
     </>

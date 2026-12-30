@@ -3,7 +3,24 @@ import { fetchOverviewSnapshot } from './overview.repository.ts'
 
 const DAY_LABELS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
 
-export async function getAdminOverview(now = new Date()) {
+const OVERVIEW_TTL_MS = 10_000
+type OverviewResult = Awaited<ReturnType<typeof buildAdminOverview>>
+let cachedOverview: { at: number; data: OverviewResult } | null = null
+let inflightOverview: Promise<OverviewResult> | null = null
+
+export async function getAdminOverview(customNow?: Date) {
+  if (!customNow && !process.env.VITEST) {
+    if (cachedOverview && Date.now() - cachedOverview.at < OVERVIEW_TTL_MS) return cachedOverview.data
+    inflightOverview ??= buildAdminOverview(new Date()).then(data => {
+      cachedOverview = { at: Date.now(), data }
+      return data
+    }).finally(() => { inflightOverview = null })
+    return inflightOverview
+  }
+  return buildAdminOverview(customNow ?? new Date())
+}
+
+async function buildAdminOverview(now: Date) {
   const monthStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1))
   const sevenDaysStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() - 6))
 

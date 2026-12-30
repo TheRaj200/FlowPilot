@@ -1,3 +1,4 @@
+import nodemailer from 'nodemailer'
 import { z } from 'zod'
 import type { SendReset } from '../auth/accounts.ts'
 
@@ -12,11 +13,32 @@ export type PurchaseNotice = {
 }
 export type SendPurchase = (notice: PurchaseNotice) => Promise<void>
 
-const mailEnv = z.object({
-  BREVO_API_KEY: z.string().trim().min(1),
-  BREVO_SENDER_EMAIL: z.email(),
-  BREVO_SENDER_NAME: z.string().trim().min(1).default('FlowPilot'),
-})
+export class MailError extends Error {
+  readonly code: 'MAIL_IP_BLOCKED' | 'MAIL_CREDENTIALS_INVALID' | 'MAIL_UNAVAILABLE'
+
+  constructor(code: MailError['code'], message: string) {
+    super(message)
+    this.code = code
+  }
+}
+
+// Provider responses may include addresses, credentials or message contents.
+// Only pass fixed diagnostics to callers and logs.
+function providerError(channel: 'API' | 'SMTP', status?: number, detail = '') {
+  if (status === 525 || /unrecogni[sz]ed ip|unauthori[sz]ed ip/i.test(detail)) {
+    return new MailError('MAIL_IP_BLOCKED', `Brevo ${channel} blocked the server IP. Check Security > Authorized IPs.`)
+  }
+  if (status === 401 || status === 535) {
+    const fields = channel === 'API' ? 'BREVO_API_KEY' : 'BREVO_SMTP_LOGIN and BREVO_SMTP_KEY'
+    return new MailError('MAIL_CREDENTIALS_INVALID', `Brevo ${channel} rejected authentication. Check ${fields}.`)
+  }
+  return new MailError('MAIL_UNAVAILABLE', `Brevo ${channel} failed (${status ?? 'connection error'}). Check sender, permissions and quota.`)
+}
+
+export function hasBrevoCredentials(env: NodeJS.ProcessEnv) {
+  return Boolean(env.BREVO_SMTP_LOGIN?.trim() || env.BREVO_SMTP_KEY?.trim() ||
+    env.BREVO_API_KEY?.trim() || env.BREVO_SENDER_EMAIL?.trim())
+}
 
 function resolveApiKey(raw: string) {
   if (!raw.startsWith('eyJ')) return raw
@@ -51,38 +73,75 @@ function layout(title: string, body: string) {
 }
 
 export function brevoMailer(env: NodeJS.ProcessEnv, origin: string): {
+  channel?: 'SMTP' | 'API'
+  verifyMail?: () => Promise<void>
   sendReset?: SendReset
   sendPurchase?: SendPurchase
 } {
-  const parsed = mailEnv.safeParse(env)
-  if (!parsed.success) return {}
-  const apiKey = resolveApiKey(parsed.data.BREVO_API_KEY)
-  const sender = { email: parsed.data.BREVO_SENDER_EMAIL, name: parsed.data.BREVO_SENDER_NAME }
+  const email = z.email().safeParse(env.BREVO_SENDER_EMAIL?.trim())
+  const user = env.BREVO_SMTP_LOGIN?.trim()
+  const pass = env.BREVO_SMTP_KEY?.trim()
+  const apiKey = resolveApiKey(env.BREVO_API_KEY?.trim() ?? '')
+  const useSmtp = Boolean(user || pass)
+  if (!email.success || (useSmtp ? !user || !pass : !apiKey)) return {}
+  const sender = { email: email.data, name: env.BREVO_SENDER_NAME?.trim() || 'FlowPilot' }
+  const smtp = useSmtp ? nodemailer.createTransport({
+    host: 'smtp-relay.brevo.com', port: 465, secure: true, auth: { user, pass },
+    connectionTimeout: 10_000, greetingTimeout: 10_000, socketTimeout: 15_000,
+    disableFileAccess: true, disableUrlAccess: true,
+  }) : null
 
-  async function send(toEmail: string, toName: string | undefined, subject: string, htmlContent: string, textContent: string) {
+  function smtpError(error: unknown) {
+    const { responseCode, response } = error as { responseCode?: number; response?: string }
+    return providerError('SMTP', responseCode, response)
+  }
+
+  async function post(payload: object) {
     const response = await fetch('https://api.brevo.com/v3/smtp/email', {
-      method: 'POST',
+      method: 'POST', redirect: 'error',
       headers: {
         Accept: 'application/json',
         'Content-Type': 'application/json',
         'api-key': apiKey,
       },
-      body: JSON.stringify({
-        sender,
-        to: [{ email: toEmail, ...(toName ? { name: toName } : {}) }],
-        subject,
-        htmlContent,
-        textContent,
-      }),
+      body: JSON.stringify({ sender, ...payload }),
       signal: AbortSignal.timeout(10_000),
-    })
+    }).catch(() => { throw providerError('API') })
     if (!response.ok) {
       const detail = await response.text().catch(() => '')
-      throw new Error(`Brevo error ${response.status}${detail ? ': ' + detail : ''}`)
+      throw providerError('API', response.status, detail)
     }
   }
 
+  async function verifyMail() {
+    if (smtp) {
+      await smtp.verify().catch(error => { throw smtpError(error) })
+      return
+    }
+    await post({
+      to: [{ email: sender.email }], subject: 'FlowPilot configuration check',
+      textContent: 'Sandbox check', headers: { 'X-Sib-Sandbox': 'drop' },
+    })
+  }
+
+  async function send(toEmail: string, toName: string | undefined, subject: string, htmlContent: string, textContent: string) {
+    if (smtp) {
+      await smtp.sendMail({
+        from: { address: sender.email, name: sender.name },
+        to: { address: toEmail, name: toName ?? '' },
+        subject, html: htmlContent, text: textContent,
+      }).catch(error => { throw smtpError(error) })
+      return
+    }
+    await post({
+      to: [{ email: toEmail, ...(toName ? { name: toName } : {}) }],
+      subject, htmlContent, textContent,
+    })
+  }
+
   return {
+    channel: smtp ? 'SMTP' : 'API',
+    verifyMail,
     sendReset: async (email, token) => {
       const link = new URL('/reset-password#' + token, origin).href
       const html = layout('Reset your password', `

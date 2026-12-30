@@ -15,18 +15,6 @@ import { PlanManager } from '../billing/PlanManager.tsx'
 import { price } from '../billing/price.ts'
 import { api, replaceSession, sessionKey, useSession, ApiError } from './api.ts'
 
-function Welcome({ user }: { user: Account }) {
-  const location = useLocation()
-  const navigate = useNavigate()
-  const state = location.state
-  if (!state?.planUpdate || state.owner !== user.id || state.planUpdate !== user.plan) return null
-  return <div className="success-strip" role="status">
-    <Icon name="check" size={20} />
-    <span><strong>{user.plan} plan active.</strong> {state.end ? 'Access until ' + state.end + '. No auto-debit.' : 'Your audit history is saved.'}</span>
-    <button onClick={() => navigate(location.pathname + location.search, { replace: true, state: null })}>Dismiss</button>
-  </div>
-}
-
 type Member = Account & { disabled: boolean }
 type UsersPage = {
   data: Member[]
@@ -35,7 +23,6 @@ type UsersPage = {
     limit: number
     total: number
     totalPages: number
-    stats: { totalUsers: number; activeUsers: number; disabledUsers: number }
   }
 }
 type OverviewData = {
@@ -325,7 +312,13 @@ function AdminConsole({ user }: { user: Account }) {
           </div>
         </header>
         <main className="admin-body">
-          {tab === 'overview' && <>
+          {tab === 'overview' && overview.isError && (
+            <div className="admin-card admin-empty" role="alert">
+              <p>{overview.error instanceof Error ? overview.error.message : 'Could not load overview metrics.'}</p>
+              <button type="button" className="retry" onClick={() => overview.refetch()}>Try again</button>
+            </div>
+          )}
+          {tab === 'overview' && !overview.isError && <>
             <section className="admin-stats" aria-label="Platform summary">
               <div className="stat-pine">
                 <div className="stat-top"><span>Total earnings</span><i className="stat-icon"><Icon name="card" size={16} /></i></div>
@@ -515,8 +508,24 @@ export function ProtectedArea({ admin = false, billing = false }: { admin?: bool
   const session = useSession()
   const location = useLocation()
   if (session.isPending) return <Skeleton variant="page" />
-  if (session.isError) return <p className="message" role="alert">{session.error.message}{' '}
-    <button className="text-button" onClick={() => session.refetch()}>Try again</button></p>
+  if (session.isError) return (
+    <div className="window">
+      <Header />
+      <main className="not-found-wrap">
+        <section className="not-found-card" role="alert">
+          <p className="not-found-code">Connection error</p>
+          <h1>Could not verify your session</h1>
+          <p>{session.error.message}</p>
+          <div className="not-found-actions">
+            <button type="button" className="not-found-primary" onClick={() => session.refetch()}>
+              Try again <Icon name="arrow" size={16} />
+            </button>
+            <Link className="not-found-secondary" to="/">Go home</Link>
+          </div>
+        </section>
+      </main>
+    </div>
+  )
   const user = session.data
   if (!user) return <Navigate to={'/login' + (billing ? location.search.replace('select=', 'plan=') : '')} replace />
   if (admin && user.role !== 'admin') return <Navigate to="/dashboard" replace />
@@ -529,7 +538,6 @@ export function ProtectedArea({ admin = false, billing = false }: { admin?: bool
       <title>{title + ' · FlowPilot'}</title>
       <Header title={title} />
       <main className="workspace" key={location.pathname}>
-        <Welcome user={user} />
         {websiteId ? <AuditPage key={user.id + websiteId} userId={user.id} plan={user.plan} siteId={websiteId} />
           : billing ? <Billing key={user.id} user={user} />
             : <Websites key={user.id} user={user} />}

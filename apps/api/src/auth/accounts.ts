@@ -22,15 +22,74 @@ export async function authenticate(email: string, password: string) {
   const user = await User.findOne({ email }).select('+passwordHash')
   dummyHash ??= hashPassword(randomBytes(32).toString('hex'))
   const valid = await verify(user?.passwordHash ?? await dummyHash, password)
-  return user && valid && !user.disabledAt ? freshAccount(user) : null
+  return user && user.passwordHash && valid && !user.disabledAt ? freshAccount(user) : null
+}
+
+export async function oauthSignIn(input: {
+  provider: 'google' | 'github'
+  providerId: string
+  email: string
+  name?: string
+}) {
+  const email = input.email.trim().toLowerCase()
+  const key = `oauth.${input.provider}`
+  const cleanName = input.name?.trim().slice(0, 60) || undefined
+  let user = await User.findOne({ $or: [{ [key]: input.providerId }, { email }] }).select('+passwordHash')
+  if (user) {
+    if (user.disabledAt) return { ok: false as const, code: 'disabled' as const }
+    const patch: Record<string, string> = {}
+    if (!user.oauth?.[input.provider]) patch[key] = input.providerId
+    if (!user.name && cleanName) patch.name = cleanName
+    const unlinkedPassword = !user.oauth?.google && !user.oauth?.github && Boolean(user.passwordHash)
+    if (Object.keys(patch).length || unlinkedPassword) {
+      // Clear unverified password credentials when first linking a verified OAuth account.
+      user = await User.findOneAndUpdate(
+        { _id: user.id, disabledAt: null },
+        {
+          $set: patch,
+          ...(unlinkedPassword && { $unset: { passwordHash: 1, ...resetFields }, $inc: { authVersion: 1 } }),
+        },
+        { returnDocument: 'after' },
+      )
+      if (!user) return { ok: false as const, code: 'disabled' as const }
+      if (unlinkedPassword) await Session.deleteMany({ userId: user.id })
+    }
+    return { ok: true as const, user: await freshAccount(user) }
+  }
+  try {
+    const created = await User.create({
+      email,
+      ...(cleanName && { name: cleanName }),
+      oauth: { [input.provider]: input.providerId },
+    })
+    return { ok: true as const, user: await freshAccount(created) }
+  } catch (error) {
+    if (error instanceof Error && 'code' in error && error.code === 11000) {
+      const existing = await User.findOne({ $or: [{ [key]: input.providerId }, { email }] })
+      if (existing && !existing.disabledAt) return { ok: true as const, user: await freshAccount(existing) }
+      if (existing?.disabledAt) return { ok: false as const, code: 'disabled' as const }
+    }
+    throw error
+  }
 }
 
 export async function requestReset(email: string, sendReset: SendReset) {
   const token = randomBytes(32).toString('base64url')
-  const result = await User.updateOne({ email, disabledAt: null }, {
-    $set: { resetHash: digest(token), resetExpiresAt: new Date(Date.now() + 15 * 60_000) },
-  })
-  if (result.matchedCount) await sendReset(email, token)
+  const resetHash = digest(token)
+  const previous = await User.findOneAndUpdate({ email, disabledAt: null }, {
+    $set: { resetHash, resetExpiresAt: new Date(Date.now() + 15 * 60_000) },
+  }, { returnDocument: 'before', projection: resetFields })
+  if (!previous) return
+  try {
+    await sendReset(email, token)
+  } catch (error) {
+    // A failed send must not invalidate an earlier link or overwrite a newer request.
+    const restore = previous.resetHash && previous.resetExpiresAt && previous.resetExpiresAt > new Date()
+      ? { $set: { resetHash: previous.resetHash, resetExpiresAt: previous.resetExpiresAt } }
+      : { $unset: resetFields }
+    await User.updateOne({ _id: previous.id, email, resetHash }, restore)
+    throw error
+  }
 }
 
 export async function changePassword(token: string, password: string) {
@@ -74,7 +133,7 @@ export async function updateProfile(id: string, input: { name?: string; email: s
 
 export async function updatePassword(id: string, currentPassword: string, newPassword: string) {
   const user = await User.findOne({ _id: id, disabledAt: null }).select('+passwordHash')
-  if (!user || !await verify(user.passwordHash, currentPassword)) return null
+  if (!user || !user.passwordHash || !await verify(user.passwordHash, currentPassword)) return null
   const passwordHash = await hashPassword(newPassword)
   const updated = await User.findOneAndUpdate({ _id: id, disabledAt: null }, {
     $set: { passwordHash }, $inc: { authVersion: 1 }, $unset: resetFields,
@@ -94,19 +153,15 @@ export async function listUsers(query: { page: number; limit: number; q?: string
   else if (query.status === 'Disabled') filter.disabledAt = { $ne: null }
 
   const skip = (query.page - 1) * query.limit
-  const [rows, total, totalUsers, activeUsers, disabledUsers] = await Promise.all([
+  const [rows, total] = await Promise.all([
     User.find(filter).sort({ createdAt: -1 }).skip(skip).limit(query.limit),
     User.countDocuments(filter),
-    User.countDocuments({ role: { $ne: 'admin' } }),
-    User.countDocuments({ role: { $ne: 'admin' }, disabledAt: null }),
-    User.countDocuments({ role: { $ne: 'admin' }, disabledAt: { $ne: null } }),
   ])
   return {
     rows,
     meta: {
       page: query.page, limit: query.limit, total,
       totalPages: Math.max(1, Math.ceil(total / query.limit)),
-      stats: { totalUsers, activeUsers, disabledUsers },
     },
   }
 }

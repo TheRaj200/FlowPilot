@@ -58,11 +58,12 @@ export function createSessions(key: Uint8Array, local = false) {
   async function active(token: string | undefined, kind: 'access' | 'refresh') {
     const ids = await read(token, kind)
     if (!ids) return null
-    const session = await Session.findOne({ ...ids, expiresAt: { $gt: new Date() } })
-    if (!session) return null
-    const user = await User.findOne({ _id: ids.userId, disabledAt: null, authVersion: session.authVersion,
-      ...(!local && { developmentOnly: { $ne: true } }) })
-    return user && { session, user: await freshAccount(user) }
+    const [session, user] = await Promise.all([
+      Session.findOne({ ...ids, expiresAt: { $gt: new Date() } }).select('_id authVersion expiresAt').lean(),
+      User.findOne({ _id: ids.userId, disabledAt: null, ...(!local && { developmentOnly: { $ne: true } }) }).select('-passwordHash -reset'),
+    ])
+    if (!session || !user || user.authVersion !== session.authVersion) return null
+    return { session, user: await freshAccount(user) }
   }
 
   async function current(token?: string) {

@@ -1,6 +1,7 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { connectDatabase, databaseReady } from '@flowpilot/database/connection'
 import { createApp } from '../apps/api/src/app.ts'
+import { oauthConfig } from '../apps/api/src/auth/oauth.ts'
 import { configuredGateway } from '../apps/api/src/billing/gateway.ts'
 import { brevoMailer } from '../apps/api/src/mail/brevo.ts'
 
@@ -15,7 +16,8 @@ const mailer = origin ? brevoMailer(process.env, origin) : {}
 const app = createApp(
   databaseReady,
   secret && secret.length >= 32 && origin ? {
-    secret, origin, sendReset: mailer.sendReset, sendPurchase: mailer.sendPurchase,
+    secret, origin, sendReset: mailer.sendReset, verifyMail: mailer.verifyMail,
+    sendPurchase: mailer.sendPurchase, oauth: oauthConfig(process.env),
   } : undefined,
   configuredGateway(process.env, false),
 )
@@ -24,10 +26,10 @@ let connecting: Promise<void> | null = null
 
 async function ensureDatabase() {
   if (!uri || databaseReady()) return
-  connecting ??= connectDatabase(uri).catch(() => {
+  connecting ??= connectDatabase(uri).finally(() => {
     connecting = null
   })
-  await connecting
+  await connecting.catch(() => {})
 }
 
 export default async function handler(req: IncomingMessage, res: ServerResponse) {

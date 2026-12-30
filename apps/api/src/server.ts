@@ -2,8 +2,9 @@ import { z } from 'zod'
 import { connectDatabase, disconnectDatabase } from '@flowpilot/database/connection'
 import { createLocalApp } from './local.ts'
 import { localMail } from './auth/local-mail.ts'
+import { oauthConfig } from './auth/oauth.ts'
 import { configuredGateway } from './billing/gateway.ts'
-import { brevoMailer } from './mail/brevo.ts'
+import { brevoMailer, hasBrevoCredentials } from './mail/brevo.ts'
 
 const config = z.object({
   PORT: z.coerce.number().int().min(1).max(65535).default(4000),
@@ -23,11 +24,16 @@ const isLocal = ['127.0.0.1', 'localhost'].includes(new URL(origin).hostname)
 if (!isLocal && !origin.startsWith('https:')) throw new Error('APP_ORIGIN must use HTTPS')
 const gateway = configuredGateway(process.env, isLocal)
 const mailer = brevoMailer(process.env, origin)
+const useLocalInbox = isLocal && process.env.NODE_ENV !== 'production' && !hasBrevoCredentials(process.env)
+console.info('Password reset transport:', mailer.channel ?? (useLocalInbox ? 'local file' : 'unavailable'))
 console.info('Billing provider:', gateway?.provider ?? 'unavailable')
 const app = createLocalApp(AUTH_SECRET ? {
   secret: AUTH_SECRET, origin,
-  sendReset: mailer.sendReset ?? (isLocal && process.env.NODE_ENV !== 'production' ? localMail(origin) : undefined),
+  sendReset: useLocalInbox ? localMail(origin) : mailer.sendReset,
+  resetDelivery: useLocalInbox ? 'file' : 'email',
+  verifyMail: mailer.verifyMail,
   sendPurchase: mailer.sendPurchase,
+  oauth: oauthConfig(process.env),
 } : undefined, gateway)
 if (!AUTH_SECRET) console.warn('Set AUTH_SECRET to enable account routes.')
 

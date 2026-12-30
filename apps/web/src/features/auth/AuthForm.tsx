@@ -20,6 +20,40 @@ const modes = {
   reset: { title: 'New password', action: 'Update password' },
 }
 
+const oauthMessages: Record<string, string> = {
+  unavailable: 'Google or GitHub sign-in is not configured yet.',
+  disabled: 'This account has been disabled.',
+  unverified_email: 'Verify your email with that provider before signing in.',
+  invalid_state: 'Sign-in request expired. Please try again.',
+  failed: 'Could not sign in with that provider. Please try again.',
+}
+
+function OAuthLinks({ planId }: { planId?: string }) {
+  const query = planId ? '?plan=' + encodeURIComponent(planId) : ''
+  return (
+    <>
+      <div className="oauth-divider" role="separator"><span>or continue with</span></div>
+      <div className="oauth-row">
+        <a className="oauth-btn" href={'/api/v1/auth/google' + query}>
+          <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24">
+            <path fill="#EA4335" d="M12 10.2v3.9h5.5c-.24 1.27-.97 2.34-2.06 3.06l3.33 2.58c1.94-1.79 3.06-4.42 3.06-7.54 0-.72-.06-1.41-.19-2.08H12Z" />
+            <path fill="#34A853" d="M12 22c2.77 0 5.1-.91 6.8-2.48l-3.33-2.58c-.92.62-2.1.99-3.47.99-2.67 0-4.93-1.8-5.74-4.22H2.82v2.66A10.25 10.25 0 0 0 12 22Z" />
+            <path fill="#4A90E2" d="M6.26 13.71a6.17 6.17 0 0 1 0-3.42V7.63H2.82a10.25 10.25 0 0 0 0 8.74l3.44-2.66Z" />
+            <path fill="#FBBC05" d="M12 6.07c1.5 0 2.85.52 3.91 1.53l2.93-2.93C17.09 3.03 14.77 2 12 2A10.25 10.25 0 0 0 2.82 7.63l3.44 2.66C7.07 7.87 9.33 6.07 12 6.07Z" />
+          </svg>
+          Google
+        </a>
+        <a className="oauth-btn" href={'/api/v1/auth/github' + query}>
+          <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="currentColor">
+            <path d="M12 2C6.48 2 2 6.59 2 12.25c0 4.53 2.87 8.37 6.84 9.73.5.1.68-.22.68-.49 0-.24-.01-1.04-.01-1.89-2.78.62-3.37-1.21-3.37-1.21-.45-1.18-1.11-1.5-1.11-1.5-.91-.64.07-.62.07-.62 1 .07 1.53 1.06 1.53 1.06.89 1.56 2.34 1.11 2.91.85.09-.66.35-1.11.63-1.36-2.22-.26-4.56-1.14-4.56-5.08 0-1.12.39-2.04 1.03-2.76-.1-.26-.45-1.31.1-2.73 0 0 .84-.28 2.75 1.05A9.3 9.3 0 0 1 12 6.95c.85 0 1.71.12 2.51.35 1.91-1.33 2.75-1.05 2.75-1.05.55 1.42.2 2.47.1 2.73.64.72 1.03 1.64 1.03 2.76 0 3.95-2.34 4.82-4.57 5.07.36.32.68.94.68 1.9 0 1.37-.01 2.48-.01 2.82 0 .27.18.59.69.49A10.27 10.27 0 0 0 22 12.25C22 6.59 17.52 2 12 2Z" />
+          </svg>
+          GitHub
+        </a>
+      </div>
+    </>
+  )
+}
+
 export function AuthLayout({ lake = false }: { lake?: boolean }) {
   return (
     <div className={lake ? 'auth-layout lake-layout' : 'auth-layout wave-layout'}>
@@ -65,7 +99,9 @@ export function AuthForm({ mode }: { mode: keyof typeof modes }) {
   const [message, setMessage] = useState('')
   const [badField, setBadField] = useState<'' | 'email' | 'password'>('')
   const [busy, setBusy] = useState(false)
-  const [sent, setSent] = useState(false)
+  const [delivery, setDelivery] = useState<'email' | 'file' | null>(null)
+  const oauthError = oauthMessages[new URLSearchParams(location.search).get('oauthError') ?? ''] ?? ''
+  const shownError = message || (mode === 'login' ? oauthError : '')
   const token = location.hash.slice(1)
   const invalidLink = mode === 'reset' && !/^[\w-]{43}$/.test(token)
 
@@ -90,14 +126,13 @@ export function AuthForm({ mode }: { mode: keyof typeof modes }) {
     setBusy(true)
     try {
       if (mode === 'forgot') {
-        await api('auth/forgot', { email: address.data })
-        setSent(true)
-        toast.success('Reset link sent.')
+        const result = await api('auth/forgot', { email: address.data })
+        setDelivery(result?.data?.delivery === 'file' ? 'file' : 'email')
       } else if (mode === 'reset') {
         await api('auth/reset', { token, password })
         await replaceSession(client, null)
         toast.success('Password updated.')
-        navigate('/login', { replace: true, state: { updated: true } })
+        navigate('/login', { replace: true })
       } else {
         const result = await api('auth/' + mode, { email: address.data, password })
         const user = account.parse(result.data)
@@ -115,13 +150,13 @@ export function AuthForm({ mode }: { mode: keyof typeof modes }) {
   return (
     <section className="auth-content" aria-labelledby="auth-title">
       <title>{title + ' · FlowPilot'}</title>
-      {sent ? <>
+      {mode === 'forgot' && delivery ? <>
         <div className="sent-icon"><Icon name="mail" size={26} /></div>
-        <h1 id="auth-title">Check your inbox</h1>
-        <p role="status">If the email belongs to an account, a reset link will arrive shortly. It expires in 15 minutes.</p>
-        {['localhost', '127.0.0.1'].includes(window.location.hostname) &&
-          <p className="password-note">For local testing, open the link in <code>.local/last-reset.txt</code>.</p>}
-        <button className="text-button" onClick={() => setSent(false)}>Try another email</button>
+        <h1 id="auth-title">{delivery === 'file' ? 'Local reset link' : 'Check your inbox'}</h1>
+        {delivery === 'file'
+          ? <p role="status">For a registered account, open the link in <code>.local/last-reset.txt</code> within 15 minutes. Local testing does not send email.</p>
+          : <p role="status">If this address belongs to an account, look for a FlowPilot email in your inbox or spam folder. The link expires in 15 minutes.</p>}
+        <button className="text-button" onClick={() => setDelivery(null)}>Try another email</button>
       </> : invalidLink ? <>
         <h1 id="auth-title">Invalid link</h1>
         <p>Open the full link in your email or request a new one.</p>
@@ -130,7 +165,6 @@ export function AuthForm({ mode }: { mode: keyof typeof modes }) {
         <h1 id="auth-title">{title}</h1>
         {mode === 'forgot' && <p>Enter your account email to get a password reset link.</p>}
         {mode === 'reset' && <p>Changing your password signs you out on all devices.</p>}
-        {mode === 'login' && location.state?.updated && <p role="status">Password updated. Sign in with your new password.</p>}
         {!!plan?.amount && (mode === 'signup' || mode === 'login') && <p className="selected-plan">
           <strong>{plan.name} · {price(plan.amount)} for one month</strong><br />
           Review your plan before paying. No auto-debit.
@@ -143,13 +177,14 @@ export function AuthForm({ mode }: { mode: keyof typeof modes }) {
               autoCapitalize="none" autoComplete={mode === 'signup' ? 'email' : 'username'} placeholder="you@example.com" />
           </div>}
           {mode !== 'forgot' && <PasswordField mode={mode} invalid={badField === 'password'} onEdit={() => { if (badField === 'password') setBadField('') }} />}
-          {message && <div role="alert" className="form-error">
-            {message} {mode === 'reset' && <Link to="/forgot-password">Get a new link</Link>}
+          {shownError && <div role="alert" className="form-error">
+            {shownError} {mode === 'reset' && <Link to="/forgot-password">Get a new link</Link>}
           </div>}
           <button type="submit" className="primary" disabled={busy || (Boolean(location.search) && catalog.isPending)}>
             {busy ? 'Please wait…' : mode === 'signup' && plan?.amount ? 'Create account & review plan' : action} <Icon name="arrow" size={20} />
           </button>
         </form>
+        {(mode === 'login' || mode === 'signup') && <OAuthLinks planId={plan?.id} />}
       </>}
       <div className="auth-switch">
         {mode === 'login' ? <>New to FlowPilot? <Link to={'/signup' + choice}>Create an account</Link></> :

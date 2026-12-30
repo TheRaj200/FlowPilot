@@ -6,12 +6,28 @@ import { BillingError } from './gateway.ts'
 
 const normalize = (name: string) => name.normalize('NFKC').toLowerCase().replace(/\s+/g, ' ').trim()
 const reserved = new Set(defaults.map(item => normalize(item.name)))
+const CACHE_TTL_MS = 10_000
+let cachedOffers: { at: number; items: Offer[] } | null = null
+let inflightCatalog: Promise<Offer[]> | null = null
+
+async function loadAllOffers(): Promise<Offer[]> {
+  if (!process.env.VITEST && cachedOffers && Date.now() - cachedOffers.at < CACHE_TTL_MS) {
+    return cachedOffers.items
+  }
+  inflightCatalog ??= (async () => {
+    const entries = new Map(defaults.map(item => [item.id, item]))
+    for (const row of await BillingPlan.find().lean()) entries.set(row._id, offer.parse({ ...row, id: row._id }))
+    const items = [...entries.values()].sort((a, b) => a.amount - b.amount || a.name.localeCompare(b.name))
+    if (!process.env.VITEST) cachedOffers = { at: Date.now(), items }
+    return items
+  })().finally(() => { inflightCatalog = null })
+  return inflightCatalog
+}
 
 // The assignment tiers work on a fresh database. Overrides take precedence from their first edit.
 export async function catalog(admin = false) {
-  const entries = new Map(defaults.map(item => [item.id, item]))
-  for (const row of await BillingPlan.find().lean()) entries.set(row._id, offer.parse({ ...row, id: row._id }))
-  return [...entries.values()].filter(row => admin || row.visible).sort((a, b) => a.amount - b.amount || a.name.localeCompare(b.name))
+  const items = await loadAllOffers()
+  return items.filter(row => admin || row.visible)
 }
 
 export async function quote(id: string, version: number): Promise<Offer> {
@@ -47,6 +63,7 @@ async function save(actor: string, raw: unknown, target?: string) {
     }
     throw error
   }
+  cachedOffers = null
   return catalog(true)
 }
 

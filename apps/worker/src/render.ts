@@ -19,7 +19,8 @@ export function renderer() {
     return chromium.launch({
       headless: true, executablePath, channel, env, chromiumSandbox: true, timeout: 7500,
       args: ['--host-resolver-rules=MAP * ~NOTFOUND', '--disable-background-networking',
-        '--force-webrtc-ip-handling-policy=disable_non_proxied_udp', '--disable-extensions'],
+        '--force-webrtc-ip-handling-policy=disable_non_proxied_udp', '--disable-extensions',
+        '--disable-dev-shm-usage', '--disable-gpu', '--no-first-run'],
     })
   }
   const render: Render = async (url, body, script) => {
@@ -70,12 +71,12 @@ export function renderer() {
       // to settle, bounded even when a site continuously animates or polls.
       let previousSize = 0
       let stable = 0
-      for (let i = 0; i < 12; i++) {
-        await page.waitForTimeout(380)
+      for (let i = 0; i < 10; i++) {
+        await page.waitForTimeout(300)
         const size = await page.locator('body').evaluate(node => node.getElementsByTagName('*').length, undefined, { timeout: 800 })
         stable = size === previousSize ? stable + 1 : 0
         previousSize = size
-        if (stable >= 3 && i >= 5 && size >= 180) break
+        if (stable >= 2 && i >= 2 && size >= 120) break
       }
       if (page.url() !== url.href) return null
       const content = await page.content()
