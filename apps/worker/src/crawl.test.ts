@@ -26,6 +26,28 @@ function fixtures(pages: Record<string, string | number>, redirect?: string) {
 }
 
 describe('bounded HTML audit', () => {
+  it('allows 8 MiB for HTML while keeping smaller limits for other resources', async () => {
+    const { download } = fixtures({
+      '/': '<div id="root"></div><script src="/app.js"></script>',
+      '/about': home,
+    })
+    const limits: Record<string, number> = {}
+    await crawl(origin + '/about', async (input, options) => {
+      limits[new URL(input).pathname] = options.maxBytes
+      return download(input, options)
+    }, 0, async (url, _body, script) => {
+      await script(new URL('/app.js', url))
+      return null
+    })
+    expect(limits).toEqual({
+      '/': 8 * 1024 * 1024,
+      '/about': 8 * 1024 * 1024,
+      '/sitemap.xml': 2 * 1024 * 1024,
+      '/app.js': 4 * 1024 * 1024,
+      '/robots.txt': 512 * 1024,
+    })
+  })
+
   it('scores the actual sample, respecting robots and omitting duplicate and external URLs', async () => {
     const { calls, download } = fixtures({
       '/': home + '<img alt="" src="/decor"><img src="/missing"><h3>Jump</h3>' +

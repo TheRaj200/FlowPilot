@@ -9,7 +9,13 @@ import { transient } from './retry.ts'
 
 type Download = Awaited<ReturnType<typeof readPublic>>
 const agent = 'FlowPilot'
-const bytes = 2 * 1024 * 1024
+const htmlLimit = 8 * 1024 * 1024
+const downloadLimits = {
+  home: htmlLimit,
+  page: htmlLimit,
+  map: 2 * 1024 * 1024,
+  script: 4 * 1024 * 1024,
+}
 const html = /^(text\/html|application\/xhtml\+xml)(;|$)/i
 const messages: Record<string, string> = {
   ROBOTS_BLOCKED: 'Blocked by robots.txt.',
@@ -100,9 +106,9 @@ async function inspect(input: string, download: typeof readPublic, spacingMs: nu
     return entry
   }
 
-  async function read(url: URL, kind: 'home' | 'page' | 'map' | 'script') {
+  async function read(url: URL, kind: keyof typeof downloadLimits) {
     const result = await download(url.href, {
-      maxBytes: kind === 'script' ? 4 * 1024 * 1024 : bytes,
+      maxBytes: downloadLimits[kind],
       before: async (next, signal) => {
         if (kind === 'home' ? !sameHost(start, next) : next.origin !== url.origin) throw new WebsiteError('OUTSIDE_SITE')
         if (kind === 'script' && !/\.m?js$/i.test(next.pathname)) throw new WebsiteError('OUTSIDE_SITE')
